@@ -27,6 +27,7 @@ const SCHEMA_VERSION=3
 const receiptPath=(txId:string,index=0)=>`receipts/${txId}-${index}.jpg`
 async function persistReceipt(value:string,txId:string,index=0){if(!value.startsWith('data:'))return value;const comma=value.indexOf(',');if(comma<0)return value;try{const path=receiptPath(txId,index);await Filesystem.writeFile({path,data:value.slice(comma+1),directory:Directory.Data,recursive:true});return `native:${path}`}catch{return value}}
 async function readReceipt(value:string){if(!value?.startsWith('native:'))return value;try{const r=await Filesystem.readFile({path:value.slice(7),directory:Directory.Data});return `data:image/jpeg;base64,${typeof r.data==='string'?r.data:''}`}catch{return ''}}
+async function normalizeReceiptImage(value:string){if(!value||typeof window==='undefined')return value;return new Promise<string>(resolve=>{const image=new Image();image.onload=()=>{const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');if(!context){resolve(value);return}context.drawImage(image,0,0);resolve(canvas.toDataURL(value.startsWith('data:image/png')?'image/png':'image/jpeg',.92))};image.onerror=()=>resolve(value);image.src=value})}
 function load(){try{const raw=JSON.parse(localStorage.getItem('kitchen-ledger-data')||'null');const rows=Array.isArray(raw)?raw:(raw?.transactions||initial);return rows.map((x:Tx)=>({...x,amount:parseRupiah(x.amount),type:x.type||'expense',meal:x.type==='expense'?(x.meal||'Umum'):x.meal,funding:x.type==='expense'?(x.funding||'Ustadz'):x.funding,personalAmount:parseRupiah(x.personalAmount||0),reimbursedAmount:x.reimbursedAmount!=null?parseRupiah(x.reimbursedAmount):(x.reimbursed?parseRupiah(x.personalAmount||0):0)}))}catch{return initial}}
 
 type PdfSaver = { savePdf(options:{fileName:string;data:string}): Promise<{path:string}> }
@@ -50,50 +51,63 @@ function App(){
   else if(period==='Bulanan')from=to.slice(0,8)+'01'
   else if(period==='Rentang'){from=customFrom;to=customTo}
   const transactions=data.filter(t=>t.type==='expense'&&(!from||t.date>=from)&&(!to||t.date<=to))
-  const fileName=`Kitchen-Ledger-Laporan-${today}.pdf`
-  const doc=new jsPDF({unit:'mm',format:'a4',compress:true})
-  const left=15,right=195,top=15,bottom=282,usable=right-left
-  let y=top
+  const doc=new jsPDF({unit:'mm',format:'a4',orientation:'landscape',compress:true})
+  const W=297,left=15,right=W-15,footerY=195,mainBottom=184,dividerX=187,leftW=163,rightX=194,rightW=right-rightX
   const money=(n:number)=>rupiah(n).replace(/\u00a0/g,' ')
-  const set=(size=9,weight='normal')=>{doc.setFont('helvetica',weight);doc.setFontSize(size);doc.setTextColor(22,22,22)}
-  const write=(value:string,x:number,yy:number,size=9,weight='normal')=>{set(size,weight);doc.text(value,x,yy)}
-  const rule=(weight=.25)=>{doc.setLineWidth(weight);doc.line(left,y,right,y);y+=4}
-  const pageHeading=()=>{y=top;write('KITCHEN LEDGER',left,y,11,'bold');set(8);doc.text('NOTA PENGELUARAN DAPUR',right,y,{align:'right'});doc.text(`Halaman ${doc.getNumberOfPages()}`,right,y+5,{align:'right'});y+=11;doc.setLineWidth(.45);doc.line(left,y,right,y);y+=6}
-  const newPage=()=>{doc.addPage();pageHeading()}
-  const ensure=(height:number,repeatTable?:()=>void)=>{if(y+height>bottom-8){newPage();repeatTable?.()}}
-  const tableHeader=()=>{ensure(9);set(8,'bold');write('No.',left,y,8,'bold');write('Nama Barang',left+12,y,8,'bold');write('Jumlah',left+102,y,8,'bold');write('Satuan',left+125,y,8,'bold');doc.text('Total Harga',right,y,{align:'right'});doc.setLineWidth(.45);doc.line(left,y+2,right,y+2);y+=7}
-  const startReceipt=()=>{ensure(52);write('KITCHEN LEDGER',left,y,17,'bold');y+=6;write('NOTA PENGELUARAN DAPUR',left,y,9,'normal');y+=5;rule(.55)}
-  pageHeading()
+  const font=(size=8,weight='normal',color=25)=>{doc.setFont('helvetica',weight);doc.setFontSize(size);doc.setTextColor(color,color,color)}
+  const text=(value:string,x:number,y:number,size=8,weight='normal',opts?:any)=>{font(size,weight);doc.text(value,x,y,opts)}
+  const line=(x1:number,y1:number,x2:number,y2:number,weight=.25,color=190)=>{doc.setLineWidth(weight);doc.setDrawColor(color,color,color);doc.line(x1,y1,x2,y2)}
+  const fill=(x:number,y:number,w:number,h:number,color=246)=>{doc.setFillColor(color,color,color);doc.rect(x,y,w,h,'F')}
+  const wrap=(value:string,width:number,size=8)=>{font(size);return doc.splitTextToSize(value,width) as string[]}
+  const pageHeader=()=>{text('KITCHEN LEDGER',left,15,15,'bold');text('NOTA PENGELUARAN DAPUR',left,21,8.5,'normal');line(left,27,right,27,.45,25)}
+  const footer=()=>{line(left,footerY-6,right,footerY-6,.25,190);text('Dicatat menggunakan Kitchen Ledger',left,footerY,7.5);text(`Periode: ${from||'awal'} s/d ${to||'akhir'}`,right,footerY,7.5,'normal',{align:'right'});text(`Halaman ${doc.getCurrentPageInfo().pageNumber} / ${doc.getNumberOfPages()}`,right,footerY+4,7.5,'normal',{align:'right'});if(doc.getCurrentPageInfo().pageNumber===doc.getNumberOfPages())text('By DemonzDev',W/2,footerY+4,8,'bold',{align:'center'})}
+  const newPage=()=>{doc.addPage();pageHeader()}
+  const ensure=(height:number)=>{if(y+height>mainBottom){newPage();y=35;return true}return false}
+  let y=35
+  pageHeader()
   for(const tx of transactions){
-   const items=tx.items||[]; const subtotal=items.reduce((sum,item)=>sum+itemTotal(tx,item),0); const extra=Number(tx.extra||0); const total=subtotal+extra
-   const refs=tx.photos?.length?tx.photos:(tx.photo?[tx.photo]:[])
-   startReceipt()
-   const col=left+94
-   write(`Tanggal: ${tx.date}`,left,y,8.5); write(`Sumber dana: ${tx.funding||'Ustadz'}`,col,y,8.5); y+=5
-   write(`Kategori: ${tx.category||'-'}`,left,y,8.5); write(`Transaksi: ${tx.store||'Belanja Dapur'}`,col,y,8.5); y+=5
-   write(`Waktu makan: ${tx.meal||'Umum'}`,left,y,8.5); y+=5
-   if(tx.note){const noteLines=doc.splitTextToSize(`Catatan: ${tx.note}`,usable);ensure(noteLines.length*4+4);set(8.5);doc.text(noteLines,left,y);y+=noteLines.length*4+2}else{write('Catatan: -',left,y,8.5);y+=5}
-   rule(.35); tableHeader()
-   for(let index=0;index<items.length;index++){
-    const item=items[index]; const nameLines=doc.splitTextToSize(item.name||'-',84); const rowH=Math.max(7,nameLines.length*4+3)
-    ensure(rowH,tableHeader); write(String(index+1),left,y,8); set(8);doc.text(nameLines,left+12,y,{baseline:'top'});write(formatQuantity(item.qty),left+102,y,8);write(unitLabel(item.unit),left+125,y,8);doc.text(money(itemTotal(tx,item)),right,y,{align:'right'});y+=rowH;doc.setLineWidth(.14);doc.line(left,y-2,right,y-2)
-   }
-   if(!items.length){write('Tidak ada rincian barang.',left+12,y,8);y+=7}
-   ensure(24);rule(.35);write('Subtotal barang',left+104,y,8.5);doc.text(money(subtotal),right,y,{align:'right'});y+=5
-   if(extra>0){write('Biaya tambahan',left+104,y,8.5);doc.text(money(extra),right,y,{align:'right'});y+=5}
-   doc.setLineWidth(.7);doc.line(left,y,right,y);y+=6;write('TOTAL PENGELUARAN',left+72,y,11,'bold');doc.text(money(total),right,y,{align:'right'});y+=6
-   write(`Dana Ustadz: ${money(Math.max(0,total-(tx.personalAmount||0)))}`,left,y,8.5);write(`Dana pribadi/talangan: ${money(tx.personalAmount||0)}`,col,y,8.5);y+=6
-   if(refs.length){rule(.35);write('LAMPIRAN FOTO NOTA',left,y,8.5,'bold');y+=5
-    for(let i=0;i<refs.length;i++){
-     const img=await readReceipt(refs[i]); if(!img){write(`Foto ${i+1}: tidak tersedia`,left,y,8);y+=5;continue}
-     try{const props=doc.getImageProperties(img);const scale=Math.min(usable/props.width,86/props.height);const w=props.width*scale,h=props.height*scale;ensure(h+10);write(`Foto ${i+1}`,left,y,8);y+=4;const format=img.startsWith('data:image/png')?'PNG':'JPEG';doc.addImage(img,format,left,y,w,h);y+=h+7}catch{write(`Foto ${i+1}: gagal dibaca`,left,y,8);y+=5}
+    if(y!==35){newPage();y=35}
+    const items=tx.items||[]; const subtotal=items.reduce((sum,item)=>sum+itemTotal(tx,item),0); const extra=Number(tx.extra||0); const total=subtotal+extra
+    const refs=tx.photos?.length?tx.photos:(tx.photo?[tx.photo]:[])
+    text('INFORMASI TRANSAKSI',left,y,8,'bold'); y+=5
+    const info=[['Tanggal',tx.date],['Kategori',tx.category||'-'],['Waktu Makan',tx.meal||'Umum'],['Sumber Dana',tx.funding||'Ustadz'],['Transaksi',tx.store||'Belanja Dapur'],['Catatan',tx.note||'-']]
+    const infoW=(right-left)/3
+    info.forEach(([label,value],i)=>{const x=left+(i%3)*infoW;const yy=y+Math.floor(i/3)*9;text(label,x,yy,6.5,'bold',undefined);text(value,x,yy+4,8,'normal',undefined)})
+    y+=22; line(left,y,right,y,.35,120); y+=8
+    const startY=y
+    // Main content deliberately starts below the full-width information grid.
+    text('RINCIAN BARANG',left,y,8,'bold');
+    if(refs.length){text('LAMPIRAN FOTO NOTA',rightX,y,8,'bold')}
+    y+=5
+    // Left column item table
+    const cols=[left,left+13,left+98,left+124,right-42,right];
+    fill(left,y, leftW,8,35); font(7.5,'bold',255); doc.text('No.',cols[0]+3,y+5);doc.text('Nama Barang',cols[1]+2,y+5);doc.text('Jumlah',cols[2]+2,y+5);doc.text('Satuan',cols[3]+2,y+5);doc.text('Total Harga',cols[5]-2,y+5,{align:'right'}); y+=8
+    for(let index=0;index<items.length;index++){
+      const item=items[index]; const lines=wrap(item.name||'-',cols[2]-cols[1]-4,7.5); const rowH=Math.max(8,lines.length*3.8+4)
+      if(ensure(rowH)){text('RINCIAN BARANG (LANJUTAN)',left,y,8,'bold');y+=5;fill(left,y,leftW,8,35);font(7.5,'bold',255);doc.text('No.',cols[0]+3,y+5);doc.text('Nama Barang',cols[1]+2,y+5);doc.text('Jumlah',cols[2]+2,y+5);doc.text('Satuan',cols[3]+2,y+5);doc.text('Total Harga',cols[5]-2,y+5,{align:'right'});y+=8}
+      font(7.5);doc.text(String(index+1),cols[0]+3,y+4);doc.text(lines,cols[1]+2,y+3);doc.text(formatQuantity(item.qty),cols[2]+2,y+4);doc.text(unitLabel(item.unit),cols[3]+2,y+4);doc.text(money(itemTotal(tx,item)),cols[5]-2,y+4,{align:'right'});y+=rowH;line(left,y-2,left+leftW,y-2,.16,205)
     }
-   }
-   y+=3; if(tx!==transactions[transactions.length-1]){doc.setLineWidth(.3);doc.line(left,y,right,y);y+=7}
+    if(!items.length){text('Tidak ada rincian barang.',left+3,y+5,7.5);y+=10}
+    ensure(31); y+=2; line(left,y,left+leftW,y,.35,120); y+=6
+    text('RINGKASAN KEUANGAN',left,y,8,'bold'); y+=6
+    text('Subtotal barang',left,y,8);doc.text(money(subtotal),left+leftW,y,{align:'right'});y+=5
+    if(extra>0){text('Biaya tambahan',left,y,8);doc.text(money(extra),left+leftW,y,{align:'right'});y+=5}
+    line(left,y,left+leftW,y,.45,60);y+=7;fill(left,y-6,leftW,11,242);text('TOTAL PENGELUARAN',left+4,y+1,9,'bold');doc.text(money(total),left+leftW-4,y+1,{align:'right'});y+=11
+    text('DANA',left,y,8,'bold');y+=5;text('Dana dari Ustadz',left,y,7.5);doc.text(money(Math.max(0,total-(tx.personalAmount||0))),left+leftW,y,{align:'right'});y+=4.5;text('Dana pribadi/talangan',left,y,7.5);doc.text(money(tx.personalAmount||0),left+leftW,y,{align:'right'})
+    // Photos are kept in one right-column section and always preserve aspect ratio.
+    if(refs.length){
+      let py=startY+5
+      for(let i=0;i<refs.length;i++){
+        const img=await normalizeReceiptImage(await readReceipt(refs[i])); if(!img){text(`Foto ${i+1}: tidak tersedia`,rightX,py,7.5);py+=6;continue}
+        try{const props=doc.getImageProperties(img);const scale=Math.min(rightW/props.width,Math.min(112,mainBottom-(startY+5))/props.height);const w=props.width*scale,h=props.height*scale;fill(rightX,py,rightW,Math.min(h+8,120),248);doc.addImage(img,img.startsWith('data:image/png')?'PNG':'JPEG',rightX+(rightW-w)/2,py+4,w,h);py+=h+10}catch{text(`Foto ${i+1}: gagal dibaca`,rightX,py,7.5);py+=6}
+      }
+    }
+    line(dividerX,startY-5,dividerX,Math.min(mainBottom,y+2),.25,205)
+    y=Math.max(y,startY+8);
   }
-  if(!transactions.length){write('KITCHEN LEDGER',left,y,17,'bold');y+=7;write('NOTA PENGELUARAN DAPUR',left,y,9);y+=6;rule(.55);write('Tidak ada transaksi pengeluaran pada periode ini.',left,y,9);y+=7}
-  // Footer follows the last receipt rather than being pinned to the A4 edge.
-  ensure(12);doc.setLineWidth(.3);doc.line(left,y,right,y);y+=5;write('Dicatat menggunakan Kitchen Ledger',left,y,7.5);set(7.5);doc.text(`Periode: ${from||'awal'} s/d ${to||'akhir'}`,right,y,{align:'right'});doc.text(`Halaman ${doc.getNumberOfPages()}`,right,y+4,{align:'right'})
+  if(!transactions.length){text('INFORMASI TRANSAKSI',left,y,8,'bold');y+=8;text('Tidak ada transaksi pengeluaran pada periode ini.',left,y,9);footer()}
+  if(transactions.length){for(let page=1;page<=doc.getNumberOfPages();page++){doc.setPage(page);footer()}}
+  const fileName=`Kitchen-Ledger-Laporan-${today}.pdf`
   try{const pdfData=doc.output('arraybuffer');if(Capacitor.isNativePlatform()){const result=await PdfSaver.savePdf({fileName,data:arrayBufferToBase64(pdfData)});notify(`PDF tersimpan di ${result.path}`)}else{doc.save(fileName);notify('PDF berhasil dibuat dan diunduh')}}catch(error){console.error('PDF export failed',error);notify('Gagal menyimpan PDF ke folder Download')}
  }
  void exportPdfLegacy
