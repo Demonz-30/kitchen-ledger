@@ -36,19 +36,40 @@ jobs:
       - name: Lint source
         run: npm run lint
 
+      - name: Clean generated web and Android outputs
+        run: rm -rf dist android/app/build android/app/src/main/assets/public android/app/src/main/assets/capacitor.config.json android/app/src/main/assets/capacitor.plugins.json
+
       - name: Build web application
         run: npm run build
 
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Build debug APK from clean outputs
         working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew clean assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Verify APK metadata and packaged web assets
+        shell: bash
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APKA="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test -f "$APK"
+          test "$("$APKA" manifest application-id "$APK")" = "com.demonzdev.kitchenledger"
+          test "$("$APKA" manifest version-name "$APK")" = "2.0.1"
+          test "$("$APKA" manifest version-code "$APK")" = "3"
+          mkdir -p apk-verify
+          unzip -q "$APK" 'assets/public/*' -d apk-verify
+          while IFS= read -r -d '' asset; do
+            packaged="apk-verify/assets/public/${asset#dist/}"
+            test -f "$packaged"
+            cmp --silent "$asset" "$packaged"
+          done < <(find dist -type f -print0)
+          sha256sum "$APK"
+
+      - name: Upload verified V2 APK
         uses: actions/upload-artifact@v4
         with:
-          name: kitchen-ledger-debug-apk
+          name: kitchen-ledger-v2.0.1-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
