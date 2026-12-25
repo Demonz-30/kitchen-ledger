@@ -1,13 +1,13 @@
 {
   "name": "kitchen-ledger",
   "private": true,
-  "version": "2.0.4",
+  "version": "2.0.5",
   "main": "desktop/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "desktop:dist": "npm run build && electron-builder --win nsis --x64",
+    "desktop:dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run"

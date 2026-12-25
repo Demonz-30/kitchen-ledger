@@ -1,7 +1,7 @@
-# Kitchen Ledger 2.0.4
+# Kitchen Ledger 2.0.5
 
 **Package:** `com.demonzdev.kitchenledger`
-**Android version code:** `6`
+**Android version code:** `7`
 **Minimum Android API:** `24`
 **Target Android API:** `36`
 

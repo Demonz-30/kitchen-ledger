@@ -2,6 +2,10 @@
 
 This changelog describes the current source tree. The repository has no release tags or verified public release history, so prior publication dates are not inferred.
 
+## 2.0.5 - Windows release pipeline correction
+- Disabled Electron Builder's implicit tag publishing so GitHub Actions controls publication explicitly.
+- Retained the Windows x64 NSIS installer and signed Android release workflow.
+
 ## 2.0.4 - Windows desktop distribution
 - Added a native Electron desktop wrapper that runs the existing offline web application locally.
 - Added a Windows x64 NSIS installer alongside the signed Android release.
