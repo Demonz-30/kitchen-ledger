@@ -339,6 +339,21 @@ describe('StartupIntro launch choreography', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the first-frame placeholder hidden after the splash unmounts', () => {
+    const placeholder = document.createElement('div');
+    placeholder.id = 'startup-placeholder';
+    document.body.appendChild(placeholder);
+
+    const rendered = render(
+      <StartupIntro ready={true} reducedMotion={true} onTransitionEnd={vi.fn()} />
+    );
+    expect(placeholder).toHaveAttribute('hidden');
+
+    rendered.unmount();
+    expect(placeholder).toHaveAttribute('hidden');
+    placeholder.remove();
+  });
+
   it('skips video and flight for reduced motion, dismissing once the app is ready', () => {
     const onDone = vi.fn();
     const { container, rerender } = render(

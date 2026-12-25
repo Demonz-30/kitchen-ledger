@@ -158,10 +158,44 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  build-windows:
+    name: Build Windows x64 installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows NSIS installer
+        run: npm run desktop:dist
+
+      - name: Create Windows checksum
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path release-assets/windows -Filter '*.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'Windows installer was not created.' }
+          (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLower() + "  " + $installer.Name | Set-Content -NoNewline -Encoding ascii release-assets/windows/SHA256SUMS-WINDOWS
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: kitchen-ledger-windows-installer
+          path: release-assets/windows/
+          if-no-files-found: error
+          retention-days: 90
+
   publish-public:
     name: Publish after explicit manual dispatch approval
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_public_release == true && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, build-windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_public_release == true && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -171,6 +205,12 @@ jobs:
         with:
           name: kitchen-ledger-${{ needs.build.outputs.release_tag }}-signed-apk
           path: release-assets
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: kitchen-ledger-windows-installer
+          path: release-assets/windows
 
       - name: Confirm target is a public repository
         env:
@@ -194,28 +234,36 @@ jobs:
           cp release-assets/Kitchen-Ledger-v"$VERSION".apk public-distribution/
           cp release-assets/SHA256SUMS release-assets/SIGNATURE-VERIFICATION.txt release-assets/APK-METADATA.txt public-distribution/
           cp release-assets/RELEASE_NOTES.md release-assets/CHANGELOG.md public-distribution/
+          WINDOWS_INSTALLER="$(find release-assets/windows -maxdepth 1 -type f -name '*.exe' -print -quit)"
+          test -n "$WINDOWS_INSTALLER"
+          WINDOWS_NAME="$(basename "$WINDOWS_INSTALLER")"
+          cp "$WINDOWS_INSTALLER" public-distribution/
+          cp release-assets/windows/SHA256SUMS-WINDOWS public-distribution/
+          cat release-assets/windows/SHA256SUMS-WINDOWS >> release-assets/SHA256SUMS
           cat > public-distribution/README.md <<EOF
-          # Kitchen Ledger $VERSION for Android
+          # Kitchen Ledger $VERSION
 
-          Kitchen Ledger is an offline-first kitchen operations app. This page contains the signed Android installer and release verification details.
+          Kitchen Ledger is an offline-first kitchen operations app. Download the official Android APK or Windows x64 installer below.
 
-          ## Download
+          ## Downloads
 
-          [Download Kitchen-Ledger-v$VERSION.apk](https://github.com/$PUBLIC_REPOSITORY/releases/download/v$VERSION/Kitchen-Ledger-v$VERSION.apk)
+          **Android:** [Download Kitchen-Ledger-v$VERSION.apk](https://github.com/$PUBLIC_REPOSITORY/releases/download/v$VERSION/Kitchen-Ledger-v$VERSION.apk)
+
+          **Windows x64:** [Download $WINDOWS_NAME](https://github.com/$PUBLIC_REPOSITORY/releases/download/v$VERSION/$WINDOWS_NAME)
 
           Version: **$VERSION**<br>
           Android version code: **$VERSION_CODE**<br>
-          Minimum Android: **Android 7.0 (API 24)**
+          Minimum Android: **Android 7.0 (API 24)**<br>
+          Windows target: **x64**
 
-          ## Install
+          ## Installation
 
-          1. Download the APK on your Android device.
-          2. Open the file. If prompted, allow your browser or file manager to install unknown apps.
-          3. Confirm installation, then open Kitchen Ledger.
+          - **Android:** Download the APK, allow installation from the chosen source when prompted, then install and open it.
+          - **Windows:** Download the x64 installer, run it, choose an installation directory, and launch Kitchen Ledger from the shortcut.
 
-          ## Verify download
+          ## Verify downloads
 
-          Compare the APK's SHA-256 digest with SHA256SUMS. On Android, a trusted checksum utility can calculate SHA-256; on Windows use Get-FileHash Kitchen-Ledger-v$VERSION.apk -Algorithm SHA256.
+          Compare both files with `SHA256SUMS`. On Windows use `Get-FileHash <filename> -Algorithm SHA256`.
 
           ## Release notes
 
@@ -240,3 +288,5 @@ jobs:
             release-assets/README.md
             release-assets/RELEASE_NOTES.md
             release-assets/CHANGELOG.md
+            release-assets/windows/Kitchen-Ledger-v${{ needs.build.outputs.version_name }}-Windows-x64-Setup.exe
+            release-assets/windows/SHA256SUMS-WINDOWS

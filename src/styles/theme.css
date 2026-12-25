@@ -88,6 +88,7 @@
 
 html {
   font-size: calc(16px * var(--font-scale));
+  background: #000000;
 }
 
 body {
@@ -95,10 +96,19 @@ body {
   min-width: 320px;
   font-family: var(--font-sans);
   color: var(--text-primary);
-  background-color: var(--bg-canvas);
-  background-image: var(--bg-gradient);
+  background-color: #000000;
+  background-image: none;
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
+}
+
+body[data-startup-complete='true'] {
+  background-color: var(--bg-canvas);
+  background-image: var(--bg-gradient);
+}
+
+body[data-startup-complete='true'] #root {
+  background: transparent;
 }
 
 .tabular {
@@ -230,7 +240,7 @@ textarea:focus-visible {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: transparent;
+  background: #000000;
   opacity: 1;
   transition: opacity 260ms ease;
 }
@@ -264,7 +274,7 @@ textarea:focus-visible {
   max-height: 100vh;
   aspect-ratio: 9 / 16;
   object-fit: contain;
-  background: transparent;
+  background: #000000;
   filter: none;
 }
 

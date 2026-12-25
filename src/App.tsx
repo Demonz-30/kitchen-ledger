@@ -379,7 +379,12 @@ function AppStartup() {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [introMounted, setIntroMounted] = useState(true);
-  const finishIntro = useCallback(() => setIntroMounted(false), []);
+  const finishIntro = useCallback(() => {
+    document.documentElement.style.removeProperty('background');
+    document.body.style.removeProperty('background');
+    document.body.dataset.startupComplete = 'true';
+    setIntroMounted(false);
+  }, []);
 
   return (
     <>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 interface StartupIntroProps {
   visible?: boolean;
@@ -127,12 +127,22 @@ export function StartupIntro({
   const showVideo = effectiveStage === 'video' && !videoFailed && videoSources.length > 0;
   const isLeaving = leaving || (effectiveStage === 'flight' && !geometry);
 
+  useLayoutEffect(() => {
+    const bootstrap = document.getElementById('startup-bootstrap-video');
+    const intro = document.querySelector('.startup-intro');
+    if (bootstrap instanceof HTMLVideoElement && intro && bootstrap.parentElement !== intro) {
+      videoRef.current = bootstrap;
+      bootstrap.classList.add('is-adopted');
+      intro.appendChild(bootstrap);
+    }
+  }, []);
+
   // Remove the static HTML placeholder only after this overlay exists, so a slow Android
   // WebView never exposes an empty frame between native startup and React initialization.
   useEffect(() => {
     const placeholder = document.getElementById('startup-placeholder');
     if (placeholder) placeholder.setAttribute('hidden', '');
-    return () => placeholder?.removeAttribute('hidden');
+    return () => placeholder?.setAttribute('hidden', '');
   }, []);
 
   const restoreTarget = useCallback(() => {
@@ -170,6 +180,10 @@ export function StartupIntro({
 
   // Play the full intro video once on launch, retrying the fallback source on media failures.
   useEffect(() => {
+    const bootstrap = document.getElementById('startup-bootstrap-video');
+    if (!videoRef.current && bootstrap instanceof HTMLVideoElement) {
+      videoRef.current = bootstrap;
+    }
     const video = videoRef.current;
     if (leaving || effectiveStage !== 'video' || !showVideo || !video) {
       try {
@@ -177,8 +191,11 @@ export function StartupIntro({
       } catch {
         // Ignore media elements that cannot be paused yet.
       }
+      if (video && bootstrap) video.style.display = 'none';
       return;
     }
+
+    if (bootstrap) video.style.display = 'block';
 
     const sources = videoSources;
 
@@ -189,12 +206,14 @@ export function StartupIntro({
 
     const setHold = () => {
       if (cancelled) return;
+      if (bootstrap) video.style.display = 'none';
       setVideoFailed(true);
       setStage('hold');
     };
 
     const finishVideo = () => {
       if (cancelled) return;
+      if (bootstrap) video.style.display = 'none';
       setStage('hold');
     };
 
@@ -309,6 +328,20 @@ export function StartupIntro({
       media.addEventListener('playing', onPlaying);
       media.addEventListener('timeupdate', onTimeUpdate);
       media.addEventListener('stalled', onStalled);
+
+      const currentSource = media.currentSrc || media.getAttribute('src') || '';
+      const bootstrapAlreadyPlaying =
+        media.id === 'startup-bootstrap-video' &&
+        media.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        !media.paused &&
+        (currentSource === src || currentSource.endsWith(src));
+
+      // React adopts the already-playing HTML bootstrap video; it must not restart it.
+      if (bootstrapAlreadyPlaying) {
+        started = true;
+        armStall();
+        return;
+      }
 
       startTimer = window.setTimeout(() => {
         if (isCurrent()) failSource();
@@ -507,7 +540,7 @@ export function StartupIntro({
         }
       }}
     >
-      {showVideo && (
+      {showVideo && !document.getElementById('startup-bootstrap-video') && (
         <video
           ref={videoRef}
           className="startup-intro-video"

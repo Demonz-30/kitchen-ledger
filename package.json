@@ -1,11 +1,13 @@
 {
   "name": "kitchen-ledger",
   "private": true,
-  "version": "2.0.3",
+  "version": "2.0.4",
+  "main": "desktop/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "desktop:dist": "npm run build && electron-builder --win nsis --x64",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run"
@@ -30,11 +32,44 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.demonzdev.kitchenledger.desktop",
+    "productName": "Kitchen Ledger",
+    "directories": {
+      "output": "release-assets/windows"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Kitchen-Ledger-v${version}-Windows-x64-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Kitchen Ledger"
+    }
   }
 }

@@ -97,7 +97,7 @@ describe('Branding, splash visibility, and theme defaults', () => {
     const holdLogo = cssBlock(css, '.startup-intro-logo');
 
     expect(html).toContain('data-theme="dark"');
-    expect(html).toContain('#08021a');
+    expect(html).toContain('#000000');
     expect(splash).toContain('#000000');
     expect(splash).toContain('background-image: none');
     expect(splash).not.toContain('transition: opacity');
@@ -106,7 +106,7 @@ describe('Branding, splash visibility, and theme defaults', () => {
     expect(splash).not.toContain('var(--bg-canvas)');
     expect(video).toContain('aspect-ratio: 9 / 16');
     expect(video).toContain('object-fit: contain');
-    expect(video).toContain('background: transparent');
+    expect(video).toContain('background: #000000');
     expect(video).toContain('filter: none');
     expect(video).not.toContain('mix-blend-mode');
     expect(holdLogo).toContain('drop-shadow');
