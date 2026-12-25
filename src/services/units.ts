@@ -11,6 +11,16 @@ export function localDateISO(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export function localTimeHM(date: Date = new Date()): string {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function localDateTimeString(date: Date = new Date()): string {
+  return `${localDateISO(date)} ${localTimeHM(date)}`;
+}
+
 export function rupiah(n: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

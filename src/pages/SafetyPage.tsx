@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, Sparkles, Thermometer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getExpiringBatches } from '../services/inventory';
-import { createId } from '../services/units';
+import { createId, localDateTimeString } from '../services/units';
 import type { TemperatureLog } from '../types';
 
 const ZONE_RANGES: Record<TemperatureLog['zone'], { min: number; max: number; label: string }> = {
@@ -26,7 +26,7 @@ export function SafetyPage() {
 
   const handleAddTemp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repo) return;
+    if (!repo || !canWrite) return;
     const range = ZONE_RANGES[zone];
     const tVal = Number(temp);
     const inRange = tVal >= range.min && tVal <= range.max;
@@ -39,7 +39,7 @@ export function SafetyPage() {
         minSafeC: range.min,
         maxSafeC: range.max,
         inRange,
-        timestamp: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        timestamp: localDateTimeString(),
         recordedBy: currentUser?.name || 'Staff',
       },
       currentUser
@@ -50,13 +50,13 @@ export function SafetyPage() {
 
   const handleAddCleaning = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repo) return;
+    if (!repo || !canWrite) return;
     const next = await repo.addCleaningLog(
       {
         id: createId(),
         area: cleanArea.trim() || 'Area Dapur',
         frequency: cleanFreq,
-        completedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        completedAt: localDateTimeString(),
         completedBy: currentUser?.name || 'Staff',
         verified: true,
       },

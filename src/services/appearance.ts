@@ -18,17 +18,23 @@ export function resolveEffectiveTheme(settings: AppearanceSettings, now = new Da
   return isNight ? 'dark' : 'light';
 }
 
+export function safeAccentColor(value: unknown): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#8b5cf6';
+}
+
 export function applyAppearanceToDocument(settings: AppearanceSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const effective = resolveEffectiveTheme(settings);
 
   root.dataset.theme = effective;
-  root.dataset.density = settings.density;
+  root.dataset.density = ['compact', 'comfortable', 'spacious'].includes(settings.density)
+    ? settings.density
+    : 'comfortable';
   root.dataset.contrast = settings.highContrast ? 'high' : 'normal';
   root.dataset.motion = settings.reducedMotion || !settings.animations ? 'reduced' : 'full';
 
-  root.style.setProperty('--accent', settings.accentColor || '#8b5cf6');
+  root.style.setProperty('--accent', safeAccentColor(settings.accentColor));
   const alpha = Math.max(0.15, Math.min(0.95, settings.glassIntensity / 100));
   root.style.setProperty('--glass-alpha', String(alpha));
   root.style.setProperty('--glass-blur', `${Math.max(0, Math.min(36, settings.blurStrength))}px`);

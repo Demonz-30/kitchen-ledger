@@ -40,5 +40,7 @@ Kitchen Ledger has been transformed from a single-file (`src/App.tsx`) expense t
 
 ## 3. Release Artifacts
 
-- **APK:** `android/app/build/outputs/apk/debug/app-debug.apk`
+- **Signed release APK:** `android/app/build/outputs/apk/release/app-release.apk` (built with JDK 21; package/version/signature verified).
+- **Local release archive and checksum manifest:** ignored `release-assets/` directory, including `Kitchen-Ledger-v2.0.1-release.zip`, the APK, release notes, changelog, metadata, and signature verification.
+- **Earlier debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (testing only).
 - **Documentation:** `README.md`, `KITCHEN_LEDGER_DOCUMENTATION.pdf`, `AUDIT_REPORT.md`, `PRODUCT_SPEC.md`, `RELEASE_REPORT.md`

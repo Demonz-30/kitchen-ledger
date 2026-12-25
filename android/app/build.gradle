@@ -1,5 +1,24 @@
 apply plugin: 'com.android.application'
 
+def releaseSigningProperties = new Properties()
+def releaseSigningFile = new File(System.getProperty('user.home'), '.gradle/kitchen-ledger-release.properties')
+if (releaseSigningFile.isFile()) {
+    releaseSigningFile.withInputStream { releaseSigningProperties.load(it) }
+}
+def releaseSigningValue = { String name ->
+    providers.gradleProperty(name).orNull ?: releaseSigningProperties.getProperty(name)
+}
+def releaseSigningValues = [
+    storeFile: releaseSigningValue('kitchenLedgerReleaseStoreFile'),
+    storePassword: releaseSigningValue('kitchenLedgerReleaseStorePassword'),
+    keyAlias: releaseSigningValue('kitchenLedgerReleaseKeyAlias'),
+    keyPassword: releaseSigningValue('kitchenLedgerReleaseKeyPassword'),
+]
+def requestsRelease = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (requestsRelease && releaseSigningValues.values().any { !it }) {
+    throw new GradleException('Release signing credentials are missing from Gradle properties or the private user Gradle properties file.')
+}
+
 android {
     namespace = "com.demonzdev.kitchenledger"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +35,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseSigningValues.values().every { it }) {
+                storeFile file(releaseSigningValues.storeFile)
+                storePassword releaseSigningValues.storePassword
+                keyAlias releaseSigningValues.keyAlias
+                keyPassword releaseSigningValues.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

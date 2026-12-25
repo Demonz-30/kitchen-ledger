@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Download, FileSpreadsheet, TrendingDown } from 'lucide-react';
+import { Download, FileSpreadsheet, Share2, TrendingDown } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { exportExcelReport, exportPdfReport, resolvePeriodRange } from '../services/export';
 import { calculateFinancialSummary } from '../services/finance';
+import { buildWhatsAppShareUrl } from '../services/sound';
 import { rupiah } from '../services/units';
 
 export function ReportsPage() {
@@ -21,9 +22,13 @@ export function ReportsPage() {
   const wasteRate =
     totalProducedPortions > 0 ? ((totalWastePortions / totalProducedPortions) * 100).toFixed(1) : '0.0';
 
-  const handleExcel = () => {
-    const fileName = exportExcelReport(db);
-    notify(`Excel ${fileName} berhasil dibuat`);
+  const handleExcel = async () => {
+    try {
+      const fileName = await exportExcelReport(db);
+      notify(`Excel ${fileName} berhasil dibuat`);
+    } catch {
+      notify('Gagal membuat file Excel');
+    }
   };
 
   const handlePdf = async () => {
@@ -37,6 +42,15 @@ export function ReportsPage() {
       setExporting(false);
     }
   };
+
+  const whatsappSummaryUrl = buildWhatsAppShareUrl(
+    `*Laporan ${db.appearance.kitchenName || 'Kitchen Ledger'} (${period})*\n` +
+      `• Pemasukan: ${rupiah(fin.totalIncome)}\n` +
+      `• Pengeluaran Kas: ${rupiah(fin.totalExpenseCash)}\n` +
+      `• Sisa Uang: ${rupiah(fin.cashBalance)}\n` +
+      `• Laba Bersih: ${rupiah(fin.netProfit)}\n` +
+      `• Waste Rate: ${wasteRate}%`
+  );
 
   return (
     <div className="stack">
@@ -62,6 +76,14 @@ export function ReportsPage() {
           <button className="btn btn-outline" onClick={handleExcel}>
             <FileSpreadsheet size={16} /> Excel
           </button>
+          <a
+            href={whatsappSummaryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline"
+          >
+            <Share2 size={16} /> WhatsApp
+          </a>
           <button className="btn btn-primary" onClick={handlePdf} disabled={exporting}>
             <Download size={16} /> {exporting ? 'Membuat...' : 'Export PDF'}
           </button>

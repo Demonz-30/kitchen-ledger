@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { CheckSquare, ClipboardList, Plus, Shield, UserPlus } from 'lucide-react';
+import { CheckSquare, ClipboardList, Copy, KeyRound, Plus, Share2, Shield, UserPlus, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ROLE_LABELS, createLocalUser } from '../services/auth';
-import { createId, localDateISO } from '../services/units';
+import {
+  ROLE_LABELS,
+  canModifyMember,
+  createLocalUser,
+  getAssignableRoles,
+  isInvitationUsable,
+} from '../services/auth';
+import { buildWhatsAppShareUrl } from '../services/sound';
+import { createId, localDateISO, localTimeHM } from '../services/units';
 import type { Checklist, Role } from '../types';
 
 export function TeamPage() {
@@ -10,11 +17,18 @@ export function TeamPage() {
   const [tab, setTab] = useState<'checklists' | 'tasks' | 'team' | 'logs'>('checklists');
 
   const canManageTeam = can('team:manage');
+  const assignableRoles = getAssignableRoles(currentUser?.role);
+  const inviteRoles = assignableRoles.filter((role) => role !== 'owner');
 
   // New user
   const [uName, setUName] = useState('');
   const [uRole, setURole] = useState<Role>('staff');
   const [uPin, setUPin] = useState('');
+
+  // New invite
+  const [invRole, setInvRole] = useState<Role>('staff');
+  const [invHours, setInvHours] = useState(72);
+  const [renderNow] = useState(() => Date.now());
 
   // New task
   const [tTitle, setTTitle] = useState('');
@@ -62,7 +76,7 @@ export function TeamPage() {
               ...it,
               done: !it.done,
               completedBy: !it.done ? currentUser?.name : undefined,
-              completedAt: !it.done ? new Date().toISOString().slice(11, 16) : undefined,
+              completedAt: !it.done ? localTimeHM() : undefined,
             }
           : it
       ),
@@ -94,6 +108,9 @@ export function TeamPage() {
     e.preventDefault();
     if (!repo) return;
     try {
+      if (!assignableRoles.includes(uRole)) {
+        throw new Error('Anda tidak memiliki izin menetapkan peran tersebut');
+      }
       const user = await createLocalUser(uName, uRole, uPin);
       const next = await repo.upsertUser(user, currentUser);
       refreshState(next);
@@ -241,9 +258,9 @@ export function TeamPage() {
               <label className="field">
                 Peran (RBAC)
                 <select className="select" value={uRole} onChange={(e) => setURole(e.target.value as Role)}>
-                  {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
+                  {assignableRoles.map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
                     </option>
                   ))}
                 </select>
@@ -260,16 +277,119 @@ export function TeamPage() {
             </form>
           )}
           <div className="grid-2">
-            {db.users.map((u) => (
-              <div key={u.id} className="glass-panel card-pad row-between">
-                <div>
-                  <strong>{u.name}</strong>
-                  <div className="muted"><Shield size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />{ROLE_LABELS[u.role]}</div>
+            {db.users.map((u) => {
+              const canEdit = canManageTeam && canModifyMember(currentUser?.role, u.role) && u.id !== currentUser?.id;
+              return (
+                <div key={u.id} className="glass-panel card-pad row-between">
+                  <div>
+                    <strong>{u.name}</strong>
+                    <div className="muted"><Shield size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />{ROLE_LABELS[u.role]}</div>
+                  </div>
+                  <div className="header-actions">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={async () => {
+                          if (!repo) return;
+                          const next = await repo.upsertUser({ ...u, active: !u.active }, currentUser);
+                          refreshState(next);
+                          notify(u.active ? `${u.name} dinonaktifkan` : `${u.name} diaktifkan`);
+                        }}
+                      >
+                        {u.active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                    )}
+                    <span className={`badge ${u.active ? 'green' : 'red'}`}>{u.active ? 'Aktif' : 'Nonaktif'}</span>
+                  </div>
                 </div>
-                <span className={`badge ${u.active ? 'green' : 'red'}`}>{u.active ? 'Aktif' : 'Nonaktif'}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
+
+          {canManageTeam && (
+            <div className="glass-panel card-pad stack">
+              <div className="row-between">
+                <h3><KeyRound size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />Kode Undangan Organisasi</h3>
+                <span className="badge">Crypto-Random</span>
+              </div>
+              <div className="header-actions">
+                <select className="select" style={{ width: 140 }} value={invRole} onChange={(e) => setInvRole(e.target.value as Role)}>
+                  {inviteRoles.map((role) => (
+                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                  ))}
+                </select>
+                <select className="select" style={{ width: 130 }} value={invHours} onChange={(e) => setInvHours(Number(e.target.value))}>
+                  <option value={24}>24 Jam</option>
+                  <option value={72}>3 Hari</option>
+                  <option value={168}>7 Hari</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={async () => {
+                    if (!repo) return;
+                    const next = await repo.createInvitation(invRole, invHours, currentUser);
+                    refreshState(next);
+                    notify('Kode undangan dibuat');
+                  }}
+                >
+                  <Plus size={14} /> Buat Kode
+                </button>
+              </div>
+              {(db.invitations || []).slice(0, 5).map((inv) => {
+                const usable = isInvitationUsable(inv, renderNow);
+                const expired = !inv.revoked && !inv.usedBy && !usable;
+                const waUrl = buildWhatsAppShareUrl(
+                  `Undangan bergabung ke ${db.appearance.kitchenName || 'Kitchen Ledger'} sebagai ${ROLE_LABELS[inv.role]}.\nKode: ${inv.code}\nBerlaku hingga: ${inv.expiresAt.slice(0, 10)}`
+                );
+                return (
+                  <div key={inv.id} className="row-between" style={{ padding: '0.5rem 0', borderTop: '1px solid var(--border-glass)' }}>
+                    <div>
+                      <strong style={{ fontFamily: 'monospace' }}>{inv.code}</strong>
+                      <div className="muted">{ROLE_LABELS[inv.role]} · Exp: {inv.expiresAt.slice(0, 10)}</div>
+                    </div>
+                    <div className="header-actions">
+                      {usable && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(inv.code);
+                              notify('Kode disalin');
+                            }}
+                          >
+                            <Copy size={13} />
+                          </button>
+                          <a href={waUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" aria-label="Bagikan undangan via WhatsApp">
+                            <Share2 size={13} />
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={async () => {
+                              if (!repo) return;
+                              const next = await repo.revokeInvitation(inv.id, currentUser);
+                              refreshState(next);
+                              notify('Kode undangan dicabut');
+                            }}
+                          >
+                            <XCircle size={13} /> Cabut
+                          </button>
+                        </>
+                      )}
+                      {(inv.revoked || expired || (!usable && Boolean(inv.usedBy))) && (
+                        <span className={`badge ${inv.usedBy ? 'green' : 'red'}`}>
+                          {inv.usedBy ? 'Sudah Dipakai' : inv.revoked ? 'Dicabut' : 'Kedaluwarsa'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

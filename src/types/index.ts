@@ -1,5 +1,26 @@
 export type ThemeMode = 'dark' | 'light' | 'system' | 'oled' | 'scheduled';
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
+export type OperationMode = 'household' | 'culinary' | 'community';
+export type Language = 'id' | 'en';
+export type SoundPreset = 'chime' | 'bell' | 'soft' | 'none';
+
+export type PageId =
+  | 'dashboard'
+  | 'inventory'
+  | 'recipes'
+  | 'procurement'
+  | 'production'
+  | 'finance'
+  | 'safety'
+  | 'team'
+  | 'reports'
+  | 'settings'
+  | 'about'
+  | 'support'
+  | 'feedback'
+  | 'privacy'
+  | 'terms'
+  | 'menu';
 
 export interface AppearanceSettings {
   theme: ThemeMode;
@@ -13,9 +34,59 @@ export interface AppearanceSettings {
   reducedMotion: boolean;
   highContrast: boolean;
   fontScale: number;
+  operationMode?: OperationMode;
+  kitchenName?: string;
+  language?: Language;
 }
 
-export type Role = 'owner' | 'manager' | 'chef' | 'purchaser' | 'staff';
+export type Role = 'owner' | 'admin' | 'manager' | 'chef' | 'purchaser' | 'staff';
+
+export interface KitchenIdentity {
+  name: string;
+  logoDataUrl?: string;
+  coverDataUrl?: string;
+  description?: string;
+  category?: string;
+  contact?: string;
+  address?: string;
+}
+
+export interface OrganizationProfile {
+  id: string;
+  name: string;
+  mode: OperationMode;
+  ownerId: string;
+  createdAt: string;
+  identity?: KitchenIdentity;
+}
+
+export interface InvitationCode {
+  id: string;
+  code: string;
+  role: Role;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  revoked: boolean;
+  usedBy?: string;
+  usedAt?: string;
+}
+
+export interface ReminderItem {
+  id: string;
+  title: string;
+  dueDate: string;
+  done: boolean;
+  createdBy?: string;
+}
+
+export interface NotificationPreferences {
+  enabled: boolean;
+  sound: SoundPreset;
+  lowStockAlert: boolean;
+  expiryAlert: boolean;
+  tempAlert: boolean;
+}
 
 export type Permission =
   | 'dashboard:view'
@@ -323,4 +394,10 @@ export interface KitchenDatabase {
   cleaningLogs: CleaningLog[];
   checklists: Checklist[];
   tasks: KitchenTask[];
+  organization?: OrganizationProfile;
+  organizations?: OrganizationProfile[];
+  activeOrganizationId?: string;
+  invitations?: InvitationCode[];
+  reminders?: ReminderItem[];
+  notificationPrefs?: NotificationPreferences;
 }

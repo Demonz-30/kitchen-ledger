@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --accent: #8b5cf6;
   --glass-alpha: 0.68;
@@ -10,11 +11,11 @@
   --space-unit: 1rem;
   --transition-fast: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 
-  --bg-canvas: #07070d;
+  --bg-canvas: #090418;
   --bg-gradient:
-    radial-gradient(ellipse 75% 55% at 10% 8%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 60%),
-    radial-gradient(ellipse 65% 50% at 92% 14%, rgba(16, 185, 129, 0.16), transparent 58%),
-    radial-gradient(ellipse 70% 55% at 50% 96%, rgba(56, 189, 248, 0.12), transparent 60%);
+    radial-gradient(ellipse 75% 55% at 12% 8%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 62%),
+    radial-gradient(ellipse 62% 50% at 88% 12%, rgba(124, 58, 237, 0.24), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 50% 96%, rgba(56, 189, 248, 0.12), transparent 62%);
   --surface-glass: rgba(20, 22, 34, var(--glass-alpha));
   --surface-elevated: rgba(30, 32, 48, 0.86);
   --surface-input: rgba(12, 13, 22, 0.72);
@@ -34,6 +35,7 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --bg-canvas: #eef2f8;
   --bg-gradient:
     radial-gradient(ellipse 75% 55% at 10% 8%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 62%),
@@ -175,12 +177,152 @@ textarea:focus-visible {
   height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 13px;
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #38bdf8));
-  color: #fff;
-  font-weight: 800;
-  font-size: 1.05rem;
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 42%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.brandmark-symbol {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 8px rgba(139, 92, 246, 0.32));
+}
+
+.brand-full-logo {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 14px rgba(139, 92, 246, 0.26));
+}
+
+.about-brand-logo {
+  width: 120px;
+  flex: 0 0 120px;
+}
+
+.about-brand-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.support-brand-logo {
+  width: 140px;
+  flex: 0 0 140px;
+}
+
+.startup-intro {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: transparent;
+  opacity: 1;
+  transition: opacity 260ms ease;
+}
+
+.startup-intro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-color: #000000;
+  background-image: none;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.startup-intro.is-transitioning::before {
+  opacity: 0;
+}
+
+.startup-intro.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.startup-intro-video {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: auto;
+  max-height: 100vh;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  background: transparent;
+  filter: none;
+}
+
+.startup-intro-logo {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: min(70vw, 320px);
+  height: auto;
+  filter:
+    drop-shadow(0 10px 28px rgba(0, 0, 0, 0.55))
+    drop-shadow(0 0 24px rgba(139, 92, 246, 0.38));
+}
+
+.startup-flight-logo {
+  position: fixed;
+  z-index: 2;
+  transform-origin: center center;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.startup-flight-full-logo,
+.startup-flight-target {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.startup-flight-full-logo {
+  object-fit: contain;
+  opacity: 1;
+  filter:
+    drop-shadow(0 10px 28px rgba(0, 0, 0, 0.55))
+    drop-shadow(0 0 24px rgba(139, 92, 246, 0.38));
+  transition: opacity 320ms ease 540ms;
+}
+
+.startup-flight-target {
+  opacity: 0;
+  transition: opacity 320ms ease 540ms;
+}
+
+.startup-flight-logo.is-flying .startup-flight-full-logo {
+  opacity: 0;
+}
+
+.startup-flight-logo.is-flying .startup-flight-target {
+  opacity: 1;
+}
+
+:root[data-motion='reduced'] .startup-intro,
+:root[data-motion='reduced'] .startup-intro::before,
+:root[data-motion='reduced'] .startup-flight-logo,
+:root[data-motion='reduced'] .startup-flight-full-logo,
+:root[data-motion='reduced'] .startup-flight-target {
+  transition: none;
 }
 
 .brand-title {
@@ -792,25 +934,13 @@ table.data-table {
 /* Tablet & Mobile Responsiveness */
 @media (max-width: 960px) {
   .sidebar {
-    position: fixed;
-    z-index: 38;
-    left: 0;
-    top: 0;
-    transform: translateX(-105%);
-    transition: transform var(--transition-fast);
-  }
-  .sidebar.open {
-    transform: translateX(0);
+    display: none;
   }
   .drawer-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 32;
-    background: rgba(0, 0, 0, 0.55);
+    display: none;
   }
   .menu-toggle {
-    display: grid;
+    display: none;
   }
   .grid-kpi {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -851,5 +981,179 @@ table.data-table {
   }
   .kbd {
     display: none;
+  }
+  .input,
+  .select,
+  .textarea {
+    font-size: max(1rem, 1em);
+  }
+  .nav-item,
+  .btn,
+  .dock-item {
+    min-height: 44px;
+  }
+}
+
+.nav-section-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0.55rem 0.65rem 0.2rem;
+}
+
+.drawer-close {
+  display: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 11px;
+  border: 1px solid var(--border-glass);
+  background: var(--surface-input);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 960px) {
+  .sidebar {
+    height: 100svh;
+    max-width: min(290px, 84dvw);
+  }
+  .drawer-close {
+    display: grid;
+  }
+}
+
+.form-error {
+  font-size: 0.78rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.input:user-invalid,
+.textarea:user-invalid {
+  border-color: var(--danger);
+}
+
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: center;
+  padding: 1.25rem 0.5rem 0.5rem;
+  margin-top: 1rem;
+  border-top: 1px solid var(--border-glass);
+}
+
+.app-footer button {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  padding: 0.25rem 0.4rem;
+  border-radius: 8px;
+  transition: color var(--transition-fast);
+}
+
+.app-footer button:hover {
+  color: var(--text-primary);
+}
+
+/* Motion System & Kitchen Identity */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-transition {
+  animation: pageEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.glass-panel.interactive:active {
+  transform: scale(0.985);
+}
+
+.modal-card {
+  animation: pageEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--surface-input) 25%, rgba(255, 255, 255, 0.08) 50%, var(--surface-input) 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s infinite linear;
+}
+
+.brandmark-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 0;
+  object-fit: contain;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .brand-full-logo {
+  content: url('/branding/kitchen-ledger-logo-light.png');
+  filter:
+    drop-shadow(0 0 1px rgba(18, 10, 36, 0.82))
+    drop-shadow(0 1px 2px rgba(18, 10, 36, 0.32));
+}
+
+:root[data-theme='light'] .brandmark-symbol {
+  filter:
+    drop-shadow(0 0 1px rgba(18, 10, 36, 0.85))
+    drop-shadow(0 1px 2px rgba(18, 10, 36, 0.35));
+}
+
+.identity-cover-preview {
+  width: 100%;
+  height: 120px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border-glass);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-intro,
+  .startup-intro::before,
+  .startup-flight-logo,
+  .startup-flight-full-logo,
+  .startup-flight-target {
+    transition: none;
+  }
+
+  .page-transition,
+  .skeleton,
+  .glass-panel,
+  .dock-item {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  @media (max-width: 640px) {
+    .about-brand-logo {
+      width: 104px;
+      flex-basis: 104px;
+    }
+
+    .about-brand-identity {
+      flex-wrap: wrap;
+    }
+
+    .support-brand-logo {
+      width: 128px;
+      flex-basis: 128px;
+    }
   }
 }

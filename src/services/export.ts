@@ -1,7 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import JSZip from 'jszip';
-import { jsPDF } from 'jspdf';
-import * as XLSX from 'xlsx';
+import type JSZip from 'jszip';
 import type { KitchenDatabase, Transaction } from '../types';
 import { CURRENT_SCHEMA_VERSION } from '../db/defaults';
 import { migrateDatabase } from '../db/migrations';
@@ -16,6 +14,7 @@ import {
   persistReceipt,
   readReceipt,
 } from './receipts';
+import { hasValidImageSignature } from './images';
 import { analyzeRecipeCost } from './recipes';
 import { formatQuantity, localDateISO, rupiah, unitLabel } from './units';
 
@@ -36,7 +35,8 @@ export function resolvePeriodRange(
   return { from: '', to: today };
 }
 
-export function exportExcelReport(db: KitchenDatabase): string {
+export async function exportExcelReport(db: KitchenDatabase): Promise<string> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const fin = calculateFinancialSummary(db);
 
@@ -48,7 +48,7 @@ export function exportExcelReport(db: KitchenDatabase): string {
     { Metrik: 'HPP / COGS (FIFO)', Nilai: fin.cogs },
     { Metrik: 'Biaya Waste', Nilai: fin.wasteCost },
     { Metrik: 'Laba Bersih (Tanpa Double Count)', Nilai: fin.netProfit },
-    { Metrik: 'Saldo Kas', Nilai: fin.cashBalance },
+    { Metrik: 'Sisa Uang', Nilai: fin.cashBalance },
     { Metrik: 'Nilai Persediaan Saat Ini', Nilai: fin.inventoryValuation },
     { Metrik: 'Talangan Pribadi', Nilai: fin.personalTotal },
     { Metrik: 'Belum Diganti', Nilai: fin.outstandingTotal },
@@ -169,6 +169,7 @@ export async function exportPdfReport(
     (t) => t.type === 'expense' && (!from || t.date >= from) && (!to || t.date <= to)
   );
 
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape', compress: true });
   const W = 297;
   const left = 15;
@@ -241,7 +242,7 @@ export async function exportPdfReport(
     ['Biaya Operasional (Non-Stok)', money(fin.operatingExpenses)],
     ['Biaya Waste', money(fin.wasteCost)],
     ['Laba Bersih (Akurat, Tanpa Double-Count)', money(fin.netProfit)],
-    ['Saldo Kas Akhir', money(fin.cashBalance)],
+    ['Sisa Uang', money(fin.cashBalance)],
     ['Nilai Persediaan Gudang (FIFO)', money(fin.inventoryValuation)],
     ['Talangan Pribadi Belum Diganti', money(fin.outstandingTotal)],
   ];
@@ -411,6 +412,7 @@ async function sha256Text(text: string): Promise<string> {
 }
 
 export async function createBackupZip(db: KitchenDatabase): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   let photoCount = 0;
 
@@ -457,14 +459,73 @@ export async function createBackupZip(db: KitchenDatabase): Promise<Blob> {
   return zip.generateAsync({ type: 'blob' });
 }
 
+const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+const MAX_BACKUP_ENTRIES = 5000;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+const MAX_TOTAL_PHOTO_BYTES = 50 * 1024 * 1024;
+const SAFE_PHOTO_REF = /^photos\/[A-Za-z0-9._-]+$/;
+
+function assertBackupPayload(value: unknown): void {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Struktur data backup tidak valid');
+  }
+}
+
+function isSafeZipEntryPath(path: string, isDirectory: boolean): boolean {
+  if (!path || path.includes('\\') || path.includes('\0')) return false;
+  if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return false;
+  const normalized = isDirectory && path.endsWith('/') ? path.slice(0, -1) : path;
+  if (!normalized) return false;
+  return normalized.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+function validateZipEntries(zip: JSZip): void {
+  const names = Object.keys(zip.files);
+  if (names.length > MAX_BACKUP_ENTRIES) {
+    throw new Error('Jumlah entri backup terlalu banyak');
+  }
+  for (const name of names) {
+    const entry = zip.files[name];
+    if (!isSafeZipEntryPath(name, entry.dir)) {
+      throw new Error('Path entri backup tidak aman');
+    }
+  }
+}
+
+function decodeBase64Prefix(base64: string, prefixBytes = 12): Uint8Array | null {
+  try {
+    const binary = atob(base64.slice(0, Math.ceil((prefixBytes * 4) / 3)));
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0)).slice(0, prefixBytes);
+  } catch {
+    return null;
+  }
+}
+
 export async function parseBackupFile(file: File | Blob, fileName = 'backup.zip'): Promise<KitchenDatabase> {
-  if (fileName.endsWith('.zip')) {
+  if (file.size > MAX_BACKUP_BYTES) {
+    throw new Error('Ukuran file backup melebihi batas 50 MB');
+  }
+  if (fileName.toLowerCase().endsWith('.zip')) {
+    const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(file);
+    validateZipEntries(zip);
     const mf = zip.file('manifest.json');
     if (!mf) throw new Error('manifest.json tidak ditemukan');
-    const manifest = JSON.parse(await mf.async('text'));
-    if (manifest.format !== 'kitchen-ledger-backup') {
-      throw new Error('Format backup tidak dikenali');
+    const manifestText = await mf.async('text');
+    if (manifestText.length > MAX_MANIFEST_BYTES) throw new Error('Manifest backup terlalu besar');
+    const manifest = JSON.parse(manifestText) as {
+      format?: string;
+      checksum?: string;
+    } | null;
+    if (
+      !manifest ||
+      typeof manifest !== 'object' ||
+      manifest.format !== 'kitchen-ledger-backup' ||
+      typeof manifest.checksum !== 'string' ||
+      manifest.checksum.length === 0
+    ) {
+      throw new Error('Format backup tidak dikenali atau checksum tidak tersedia');
     }
 
     const dbFile = zip.file('database.json');
@@ -472,32 +533,59 @@ export async function parseBackupFile(file: File | Blob, fileName = 'backup.zip'
     if (!dbFile && !txFile) throw new Error('Data backup tidak ditemukan');
 
     let rawPayload: unknown;
+    let checksumVerified = false;
     if (dbFile) {
       const text = await dbFile.async('text');
-      if (manifest.checksum) {
+      if (text.length > MAX_BACKUP_BYTES) throw new Error('Isi backup terlalu besar');
+      const actual = await sha256Text(text);
+      if (actual !== manifest.checksum) {
+        throw new Error('Checksum backup tidak cocok (file korup)');
+      }
+      checksumVerified = true;
+      rawPayload = JSON.parse(text);
+    } else {
+      const text = await txFile!.async('text');
+      if (text.length > MAX_BACKUP_BYTES) throw new Error('Isi backup terlalu besar');
+      if (text.length <= MAX_BACKUP_BYTES) {
         const actual = await sha256Text(text);
         if (actual !== manifest.checksum) {
           throw new Error('Checksum backup tidak cocok (file korup)');
         }
+        checksumVerified = true;
       }
       rawPayload = JSON.parse(text);
-    } else {
-      rawPayload = JSON.parse(await txFile!.async('text'));
     }
+    assertBackupPayload(rawPayload);
+    if (!checksumVerified) throw new Error('Checksum backup tidak dapat diverifikasi');
 
     const migrated = migrateDatabase(rawPayload);
+    let totalPhotoBytes = 0;
     const restoredTxs: Transaction[] = await Promise.all(
       migrated.transactions.map(async (t) => {
         const refs = t.photos?.length ? t.photos : t.photo ? [t.photo] : [];
         if (!refs.length) return t;
         const restored: string[] = [];
-        for (const ref of refs) {
+        for (const ref of refs.slice(0, 16)) {
+          if (!SAFE_PHOTO_REF.test(ref) || ref.includes('..')) {
+            throw new Error('Referensi foto backup tidak aman');
+          }
           const entry = zip.file(ref);
-          if (!entry) continue;
+          if (!entry || entry.dir) continue;
           const b64 = await entry.async('base64');
-          restored.push(
-            await persistReceipt(`data:${imageMime(ref)};base64,${b64}`, t.id, restored.length)
-          );
+          const byteLength = Math.floor((b64.length * 3) / 4);
+          if (byteLength > MAX_PHOTO_BYTES) {
+            throw new Error('Ukuran foto backup melebihi batas 3 MB');
+          }
+          totalPhotoBytes += byteLength;
+          if (totalPhotoBytes > MAX_TOTAL_PHOTO_BYTES) {
+            throw new Error('Total ukuran foto backup melebihi batas 50 MB');
+          }
+          const mime = imageMime(ref);
+          const header = decodeBase64Prefix(b64);
+          if (!header || !hasValidImageSignature(header, mime)) {
+            throw new Error('Isi foto backup bukan gambar yang valid');
+          }
+          restored.push(await persistReceipt(`data:${mime};base64,${b64}`, t.id, restored.length));
         }
         return restored.length ? { ...t, photo: restored[0], photos: restored } : t;
       })
@@ -510,6 +598,8 @@ export async function parseBackupFile(file: File | Blob, fileName = 'backup.zip'
   }
 
   const text = await file.text();
+  if (text.length > MAX_BACKUP_BYTES) throw new Error('Isi backup terlalu besar');
   const json = JSON.parse(text);
+  assertBackupPayload(json);
   return migrateDatabase(json);
 }

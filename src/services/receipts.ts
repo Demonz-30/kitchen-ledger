@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
+import type { Transaction } from '../types';
 
 export type PdfSaverPluginType = {
   savePdf(options: { fileName: string; data: string }): Promise<{ path: string }>;
@@ -22,6 +23,17 @@ export function imageMime(path: string): string {
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
+}
+
+export function getTransactionReceiptRefs(
+  transaction: Pick<Transaction, 'photo' | 'photos'>
+): string[] {
+  const refs = transaction.photos?.length
+    ? transaction.photos
+    : transaction.photo
+      ? [transaction.photo]
+      : [];
+  return Array.from(new Set(refs.filter(Boolean)));
 }
 
 export async function persistReceipt(value: string, txId: string, index = 0): Promise<string> {
@@ -53,9 +65,10 @@ export async function readReceipt(value: string): Promise<string> {
   }
 }
 
-export async function deleteReceiptIfUnused(ref: string, allUsedRefs: string[]): Promise<void> {
+/** Deletes a native receipt only when no other/current record still references it. */
+export async function deleteReceiptIfUnused(ref: string, refsStillInUse: string[]): Promise<void> {
   if (!ref.startsWith('native:')) return;
-  if (allUsedRefs.filter((x) => x === ref).length > 1) return;
+  if (refsStillInUse.includes(ref)) return;
   try {
     await Filesystem.deleteFile({ path: ref.slice(7), directory: Directory.Data });
   } catch {
@@ -63,23 +76,35 @@ export async function deleteReceiptIfUnused(ref: string, allUsedRefs: string[]):
   }
 }
 
+const MAX_RECEIPT_DIMENSION = 1600;
+
 export async function normalizeReceiptImage(value: string): Promise<string> {
-  if (!value || typeof window === 'undefined') return value;
+  if (!value || typeof window === 'undefined' || typeof document === 'undefined') return value;
   return new Promise<string>((resolve) => {
     const image = new Image();
     image.onload = () => {
+      const width = image.naturalWidth || 0;
+      const height = image.naturalHeight || 0;
+      if (width < 1 || height < 1) {
+        resolve(value);
+        return;
+      }
+      const scale = Math.min(1, MAX_RECEIPT_DIMENSION / Math.max(width, height));
       const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
       const context = canvas.getContext('2d');
       if (!context) {
         resolve(value);
         return;
       }
-      context.drawImage(image, 0, 0);
-      resolve(
-        canvas.toDataURL(value.startsWith('data:image/png') ? 'image/png' : 'image/jpeg', 0.92)
-      );
+      const isPng = value.startsWith('data:image/png');
+      if (!isPng) {
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.88));
     };
     image.onerror = () => resolve(value);
     image.src = value;

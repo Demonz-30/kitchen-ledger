@@ -19,7 +19,7 @@ import { computeKitchenInsights } from '../services/insights';
 import { localDateISO, rupiah } from '../services/units';
 
 export function DashboardPage() {
-  const { db, repo, currentUser, setPage, refreshState, notify } = useApp();
+  const { db, repo, currentUser, setPage, refreshState, notify, activeIdentity } = useApp();
   const today = localDateISO();
   const fin = calculateFinancialSummary(db);
   const insights = computeKitchenInsights(db, today);
@@ -48,9 +48,9 @@ export function DashboardPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
           <PulseRing score={insights.pulseScore} />
           <div>
-            <p className="eyebrow">KITCHEN PULSE · LABA BERSIH AKURAT</p>
+            <p className="eyebrow">{(activeIdentity.name || 'KITCHEN PULSE').toUpperCase()} · LABA BERSIH AKURAT</p>
             <strong className="tabular">{rupiah(fin.netProfit)}</strong>
-            <div className="muted">{insights.pulseSummary}</div>
+            <div className="muted">{activeIdentity.description || insights.pulseSummary}</div>
           </div>
         </div>
         <div className="header-actions">
@@ -98,7 +98,7 @@ export function DashboardPage() {
             <Wallet size={20} />
           </div>
           <div>
-            <div className="kpi-label">Saldo Kas</div>
+            <div className="kpi-label">Sisa Uang</div>
             <div className="kpi-value">{rupiah(fin.cashBalance)}</div>
           </div>
         </div>

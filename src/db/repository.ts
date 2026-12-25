@@ -4,11 +4,18 @@ import type {
   Checklist,
   Ingredient,
   InventoryBatch,
+  InvitationCode,
   KitchenDatabase,
+  KitchenIdentity,
   KitchenTask,
+  NotificationPreferences,
+  OrganizationProfile,
+  Permission,
   ProductionPlan,
   PurchaseOrder,
   Recipe,
+  ReminderItem,
+  Role,
   StockMovement,
   Supplier,
   TemperatureLog,
@@ -16,10 +23,24 @@ import type {
   Transaction,
   User,
 } from '../types';
-import { createAuditEntry } from '../services/auth';
+import {
+  canAssignRole,
+  createAuditEntry,
+  createLocalUser,
+  generateSecureInviteCode,
+  hasPermission,
+  isInvitationUsable,
+} from '../services/auth';
 import { consumeFIFO, generateAutoShoppingList, performStockOpname } from '../services/inventory';
 import { convertUnit, createId, localDateISO } from '../services/units';
 import type { StorageAdapter } from './storage';
+
+function requirePermission(actor: User | null | undefined, permission: Permission): User {
+  if (!actor || !hasPermission(actor.role, permission)) {
+    throw new Error(`Tidak memiliki izin ${permission}`);
+  }
+  return actor;
+}
 
 export class KitchenRepository {
   private adapter: StorageAdapter;
@@ -49,12 +70,163 @@ export class KitchenRepository {
     return this.db;
   }
 
-  async updateAppearance(appearance: AppearanceSettings): Promise<KitchenDatabase> {
+  async updateAppearance(appearance: AppearanceSettings, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'settings:manage');
     return this.commit({ ...this.db, appearance });
   }
 
+  async updateNotificationPrefs(prefs: NotificationPreferences, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'settings:manage');
+    return this.commit(
+      { ...this.db, notificationPrefs: prefs },
+      { user: actor, action: 'update', entity: 'notification_prefs', details: `Sound: ${prefs.sound}, Enabled: ${prefs.enabled}` }
+    );
+  }
+
+  async upsertOrganization(org: OrganizationProfile, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'settings:manage');
+    const list = this.db.organizations || (this.db.organization ? [this.db.organization] : []);
+    const exists = list.some((o) => o.id === org.id);
+    const organizations = exists ? list.map((o) => (o.id === org.id ? org : o)) : [...list, org];
+    return this.commit(
+      { ...this.db, organization: org, organizations, activeOrganizationId: org.id },
+      { user: actor, action: 'update', entity: 'organization', entityId: org.id, details: `${org.name} (${org.mode})` }
+    );
+  }
+
+  async switchOrganization(orgId: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'settings:manage');
+    const list = this.db.organizations || [];
+    const found = list.find((o) => o.id === orgId);
+    if (!found) return this.db;
+    return this.commit(
+      { ...this.db, organization: found, activeOrganizationId: found.id },
+      { user: actor, action: 'switch', entity: 'organization', entityId: found.id, details: `Switched to ${found.name}` }
+    );
+  }
+
+  async updateOrganizationIdentity(identity: KitchenIdentity, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'settings:manage');
+    const currentId = this.db.activeOrganizationId || this.db.organization?.id || 'org-default';
+    const list = this.db.organizations || [];
+    const existing = list.find((o) => o.id === currentId) || this.db.organization || {
+      id: currentId,
+      name: identity.name || 'Kitchen Ledger',
+      mode: this.db.appearance.operationMode || 'culinary',
+      ownerId: actor?.id || 'owner',
+      createdAt: new Date().toISOString(),
+    };
+    const updatedOrg: OrganizationProfile = { ...existing, name: identity.name || existing.name, identity };
+    const organizations = list.some((o) => o.id === currentId)
+      ? list.map((o) => (o.id === currentId ? updatedOrg : o))
+      : [...list, updatedOrg];
+    return this.commit(
+      {
+        ...this.db,
+        organization: updatedOrg,
+        organizations,
+        activeOrganizationId: updatedOrg.id,
+        appearance: { ...this.db.appearance, kitchenName: identity.name },
+      },
+      { user: actor, action: 'update', entity: 'identity', entityId: updatedOrg.id, details: `Updated identity: ${identity.name}` }
+    );
+  }
+
+  async createInvitation(role: Role, expiresHours: number, actor: User | null): Promise<KitchenDatabase> {
+    if (!canAssignRole(actor?.role, role)) {
+      throw new Error('Tidak memiliki izin membuat undangan untuk peran tersebut');
+    }
+    if (!Number.isFinite(expiresHours) || expiresHours <= 0 || expiresHours > 24 * 30) {
+      throw new Error('Masa berlaku undangan tidak valid');
+    }
+    const now = Date.now();
+    const invite: InvitationCode = {
+      id: createId(),
+      code: generateSecureInviteCode(),
+      role,
+      createdBy: actor?.name || 'System',
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + expiresHours * 3600 * 1000).toISOString(),
+      revoked: false,
+    };
+    const invitations = [invite, ...(this.db.invitations || [])];
+    return this.commit(
+      { ...this.db, invitations },
+      { user: actor, action: 'create', entity: 'invitation', entityId: invite.id, details: `Invite ${invite.code} (${role})` }
+    );
+  }
+
+  async redeemInvitation(
+    code: string,
+    name: string,
+    pin: string,
+    now = Date.now()
+  ): Promise<{ next: KitchenDatabase; user: User }> {
+    const normalized = code.trim().toUpperCase();
+    const invite = (this.db.invitations || []).find((item) => item.code.toUpperCase() === normalized);
+    if (!invite || !isInvitationUsable(invite, now)) {
+      throw new Error('Kode undangan tidak valid, sudah dipakai, dicabut, atau kedaluwarsa');
+    }
+    const user = await createLocalUser(name, invite.role, pin);
+    const invitations = (this.db.invitations || []).map((item) =>
+      item.id === invite.id
+        ? { ...item, usedBy: user.id, usedAt: new Date(now).toISOString() }
+        : item
+    );
+    const next = await this.commit(
+      { ...this.db, invitations, users: [...this.db.users, user] },
+      { user, action: 'redeem', entity: 'invitation', entityId: invite.id, details: `Undangan ditukar oleh ${user.name} (${user.role})` }
+    );
+    return { next, user };
+  }
+
+  async revokeInvitation(inviteId: string, actor: User | null): Promise<KitchenDatabase> {
+    if (!actor || !hasPermission(actor.role, 'team:manage')) {
+      throw new Error('Tidak memiliki izin mencabut undangan');
+    }
+    const invitations = (this.db.invitations || []).map((inv) =>
+      inv.id === inviteId ? { ...inv, revoked: true } : inv
+    );
+    return this.commit(
+      { ...this.db, invitations },
+      { user: actor, action: 'revoke', entity: 'invitation', entityId: inviteId, details: `Revoked invite ${inviteId}` }
+    );
+  }
+
+  async upsertReminder(reminder: ReminderItem, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'team:view');
+    const list = this.db.reminders || [];
+    const exists = list.some((r) => r.id === reminder.id);
+    const reminders = exists
+      ? list.map((r) => (r.id === reminder.id ? reminder : r))
+      : [reminder, ...list];
+    return this.commit(
+      { ...this.db, reminders },
+      { user: actor, action: exists ? 'update' : 'create', entity: 'reminder', entityId: reminder.id, details: reminder.title }
+    );
+  }
+
+  async deleteReminder(id: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'team:view');
+    const reminders = (this.db.reminders || []).filter((r) => r.id !== id);
+    return this.commit(
+      { ...this.db, reminders },
+      { user: actor, action: 'delete', entity: 'reminder', entityId: id, details: `Deleted reminder ${id}` }
+    );
+  }
+
   async upsertUser(user: User, actor: User | null): Promise<KitchenDatabase> {
-    const exists = this.db.users.some((u) => u.id === user.id);
+    if (!actor || !hasPermission(actor.role, 'team:manage')) {
+      throw new Error('Tidak memiliki izin mengelola anggota tim');
+    }
+    const existing = this.db.users.find((u) => u.id === user.id);
+    if (existing && !canAssignRole(actor.role, existing.role)) {
+      throw new Error('Tidak memiliki izin mengubah peran anggota tersebut');
+    }
+    if (!canAssignRole(actor.role, user.role)) {
+      throw new Error('Hanya Owner yang dapat menetapkan peran Owner');
+    }
+    const exists = Boolean(existing);
     const users = exists
       ? this.db.users.map((u) => (u.id === user.id ? user : u))
       : [...this.db.users, user];
@@ -65,6 +237,7 @@ export class KitchenRepository {
   }
 
   async upsertTransaction(tx: Transaction, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'finance:write');
     const exists = this.db.transactions.some((t) => t.id === tx.id);
     const transactions = exists
       ? this.db.transactions.map((t) => (t.id === tx.id ? tx : t))
@@ -82,6 +255,7 @@ export class KitchenRepository {
   }
 
   async deleteTransaction(id: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'finance:write');
     const transactions = this.db.transactions.filter((t) => t.id !== id);
     return this.commit(
       { ...this.db, transactions },
@@ -90,6 +264,7 @@ export class KitchenRepository {
   }
 
   async upsertIngredient(ing: Ingredient, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'inventory:write');
     const exists = this.db.ingredients.some((i) => i.id === ing.id);
     const ingredients = exists
       ? this.db.ingredients.map((i) => (i.id === ing.id ? ing : i))
@@ -102,6 +277,7 @@ export class KitchenRepository {
   }
 
   async addBatch(batch: InventoryBatch, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'inventory:write');
     const batches = [...this.db.batches, batch];
     const movement: StockMovement = {
       id: createId(),
@@ -131,6 +307,7 @@ export class KitchenRepository {
     note: string,
     actor: User | null
   ): Promise<KitchenDatabase> {
+    requirePermission(actor, 'inventory:write');
     const date = localDateISO();
     const ing = this.db.ingredients.find((i) => i.id === ingredientId);
     if (!ing) throw new Error('Bahan tidak ditemukan');
@@ -183,6 +360,7 @@ export class KitchenRepository {
   }
 
   async runOpname(actualCounts: Record<string, number>, note: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'inventory:write');
     const date = localDateISO();
     const result = performStockOpname(this.db.ingredients, this.db.batches, actualCounts, date, note, actor?.id);
     const shoppingList = generateAutoShoppingList(this.db.ingredients, result.updatedBatches, this.db.shoppingList);
@@ -199,6 +377,7 @@ export class KitchenRepository {
   }
 
   async upsertRecipe(recipe: Recipe, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'recipes:write');
     const exists = this.db.recipes.some((r) => r.id === recipe.id);
     const recipes = exists
       ? this.db.recipes.map((r) => (r.id === recipe.id ? recipe : r))
@@ -210,6 +389,7 @@ export class KitchenRepository {
   }
 
   async upsertSupplier(supplier: Supplier, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'procurement:write');
     const exists = this.db.suppliers.some((s) => s.id === supplier.id);
     const suppliers = exists
       ? this.db.suppliers.map((s) => (s.id === supplier.id ? supplier : s))
@@ -221,6 +401,7 @@ export class KitchenRepository {
   }
 
   async createPurchaseOrder(po: PurchaseOrder, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'procurement:write');
     const purchaseOrders = [po, ...this.db.purchaseOrders];
     return this.commit(
       { ...this.db, purchaseOrders },
@@ -229,6 +410,7 @@ export class KitchenRepository {
   }
 
   async receivePurchaseOrder(poId: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'procurement:write');
     const po = this.db.purchaseOrders.find((p) => p.id === poId);
     if (!po || po.status === 'received') return this.db;
     const receivedDate = localDateISO();
@@ -304,6 +486,7 @@ export class KitchenRepository {
   }
 
   async scheduleProduction(plan: ProductionPlan, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'production:write');
     const productions = [plan, ...this.db.productions];
     return this.commit(
       { ...this.db, productions },
@@ -312,6 +495,7 @@ export class KitchenRepository {
   }
 
   async updateProductionStatus(planId: string, status: 'in_progress' | 'cancelled', actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'production:write');
     const productions = this.db.productions.map((p) => (p.id === planId ? { ...p, status } : p));
     return this.commit(
       { ...this.db, productions },
@@ -319,7 +503,8 @@ export class KitchenRepository {
     );
   }
 
-  async toggleShoppingItem(itemId: string): Promise<KitchenDatabase> {
+  async toggleShoppingItem(itemId: string, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'procurement:write');
     const shoppingList = this.db.shoppingList.map((i) =>
       i.id === itemId ? { ...i, checked: !i.checked } : i
     );
@@ -334,6 +519,7 @@ export class KitchenRepository {
     wasteReason: string,
     actor: User | null
   ): Promise<KitchenDatabase> {
+    requirePermission(actor, 'production:write');
     const plan = this.db.productions.find((p) => p.id === planId);
     if (!plan || plan.status === 'completed') return this.db;
     const recipe = this.db.recipes.find((r) => r.id === plan.recipeId);
@@ -394,6 +580,7 @@ export class KitchenRepository {
   }
 
   async addTemperatureLog(log: TemperatureLog, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'safety:write');
     return this.commit(
       { ...this.db, temperatureLogs: [log, ...this.db.temperatureLogs] },
       { user: actor, action: 'create', entity: 'temperature_log', entityId: log.id, details: `${log.equipmentName}: ${log.temperatureC}°C` }
@@ -401,6 +588,7 @@ export class KitchenRepository {
   }
 
   async addCleaningLog(log: CleaningLog, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'safety:write');
     return this.commit(
       { ...this.db, cleaningLogs: [log, ...this.db.cleaningLogs] },
       { user: actor, action: 'create', entity: 'cleaning_log', entityId: log.id, details: log.area }
@@ -408,6 +596,7 @@ export class KitchenRepository {
   }
 
   async upsertBudget(budget: Budget, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'finance:write');
     const exists = this.db.budgets.some((b) => b.id === budget.id);
     const budgets = exists
       ? this.db.budgets.map((b) => (b.id === budget.id ? budget : b))
@@ -419,6 +608,7 @@ export class KitchenRepository {
   }
 
   async upsertChecklist(checklist: Checklist, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'team:view');
     const exists = this.db.checklists.some((c) => c.id === checklist.id);
     const checklists = exists
       ? this.db.checklists.map((c) => (c.id === checklist.id ? checklist : c))
@@ -430,6 +620,7 @@ export class KitchenRepository {
   }
 
   async upsertTask(task: KitchenTask, actor: User | null): Promise<KitchenDatabase> {
+    requirePermission(actor, 'team:view');
     const exists = this.db.tasks.some((t) => t.id === task.id);
     const tasks = exists
       ? this.db.tasks.map((t) => (t.id === task.id ? task : t))

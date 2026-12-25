@@ -308,7 +308,7 @@ export function ProcurementPage() {
                       checked={item.checked}
                       onChange={async () => {
                         if (!repo) return;
-                        refreshState(await repo.toggleShoppingItem(item.id));
+                        refreshState(await repo.toggleShoppingItem(item.id, currentUser));
                       }}
                     />
                     <span style={{ textDecoration: item.checked ? 'line-through' : 'none', opacity: item.checked ? 0.6 : 1 }}>

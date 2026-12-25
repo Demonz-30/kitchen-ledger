@@ -22,10 +22,15 @@ const PAGE_COMMANDS: Array<{ id: PageId; label: string; perm: Permission }> = [
   { id: 'team', label: 'Buka Tim, RBAC & Checklist', perm: 'team:view' },
   { id: 'reports', label: 'Buka Laporan & Analitik', perm: 'reports:view' },
   { id: 'settings', label: 'Buka Appearance Studio & Backup', perm: 'settings:manage' },
+  { id: 'about', label: 'Buka Tentang Aplikasi', perm: 'dashboard:view' },
+  { id: 'support', label: 'Buka Dukung Developer', perm: 'dashboard:view' },
+  { id: 'feedback', label: 'Buka Kirim Masukan & Bug', perm: 'dashboard:view' },
+  { id: 'privacy', label: 'Buka Kebijakan Privasi', perm: 'dashboard:view' },
+  { id: 'terms', label: 'Buka Syarat & Ketentuan', perm: 'dashboard:view' },
 ];
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { db, repo, can, setPage, refreshState, notify } = useApp();
+  const { db, repo, currentUser, can, setPage, refreshState, notify } = useApp();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -58,7 +63,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           group: 'Tampilan',
           label: t.label,
           run: async () => {
-            const next = await repo.updateAppearance({ ...db.appearance, theme: t.id });
+            const next = await repo.updateAppearance({ ...db.appearance, theme: t.id }, currentUser);
             refreshState(next);
             notify(t.label);
             onClose();
@@ -102,7 +107,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             (item.hint || '').toLowerCase().includes(q)
         )
       : list;
-  }, [can, db.appearance, db.ingredients, db.recipes, notify, onClose, query, refreshState, repo, setPage]);
+  }, [can, currentUser, db.appearance, db.ingredients, db.recipes, notify, onClose, query, refreshState, repo, setPage]);
 
   const clampedIndex = Math.min(activeIndex, Math.max(0, items.length - 1));
 

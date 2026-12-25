@@ -1,0 +1,10 @@
+# Changelog
+
+This changelog describes the current source tree. The repository has no release tags or verified public release history, so prior publication dates are not inferred.
+
+## 2.0.1 - Current project version
+
+- Added the current offline-first kitchen operations app with dashboard, inventory and batches, recipes, procurement, production, finance, food safety, team workflows, reports, and settings.
+- Added Android packaging through Capacitor, including local PDF saving and branded launcher/splash assets.
+- Added local backup and restore, English/Indonesian interface support, and configurable appearance settings.
+- Added automated signed APK build preparation, signing verification, and SHA-256 artifact generation in this source snapshot.

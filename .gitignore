@@ -21,8 +21,10 @@ dist-ssr
 *.p12
 *.jks
 *.keystore
+kitchen-ledger-release.properties
 google-services.json
 local.properties
+.gradle/
 
 # Local application data and private exports
 *.db
@@ -32,6 +34,10 @@ local.properties
 *.bak
 backup*.zip
 Kitchen-Ledger-*.zip
+Kitchen-Ledger-Release/
+release-assets/
+android/.kotlin/
+undefinedsupport-current.png
 photos/
 receipts/
 

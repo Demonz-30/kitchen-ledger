@@ -1,8 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Image as ImageIcon, Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { calculateFinancialSummary, getTransactionReimbursed } from '../services/finance';
-import { deleteReceiptIfUnused, persistReceipt, readReceipt } from '../services/receipts';
+import {
+  calculateFinancialSummary,
+  getTransactionReimbursed,
+  validatePersonalFunding,
+} from '../services/finance';
+import { optimizeImageFile } from '../services/images';
+import {
+  deleteReceiptIfUnused,
+  getTransactionReceiptRefs,
+  persistReceipt,
+  readReceipt,
+} from '../services/receipts';
 import {
   createId,
   formatNominalInput,
@@ -53,8 +63,11 @@ export function FinancePage() {
 
   const handleDelete = async (t: Transaction) => {
     if (!repo || !window.confirm('Hapus transaksi ini?')) return;
+    const removedRefs = getTransactionReceiptRefs(t);
     const next = await repo.deleteTransaction(t.id, currentUser);
     refreshState(next);
+    const stillUsed = next.transactions.flatMap(getTransactionReceiptRefs);
+    await Promise.all(removedRefs.map((ref) => deleteReceiptIfUnused(ref, stillUsed)));
     notify('Transaksi dihapus');
   };
 
@@ -85,7 +98,7 @@ export function FinancePage() {
         </div>
         <div className="glass-panel kpi-card">
           <div>
-            <div className="kpi-label">Arus Kas (Saldo)</div>
+            <div className="kpi-label">Sisa Uang</div>
             <div className="kpi-value">{rupiah(fin.cashBalance)}</div>
           </div>
         </div>
@@ -97,7 +110,7 @@ export function FinancePage() {
         </div>
         <div className="glass-panel kpi-card">
           <div>
-            <div className="kpi-label">Sisa Uang Ustadz</div>
+            <div className="kpi-label">Sisa Uang (Ustadz/Sponsor)</div>
             <div className="kpi-value">{rupiah(fin.ustadzBalance)}</div>
           </div>
         </div>
@@ -332,8 +345,15 @@ export function FinancePage() {
           }}
           onSave={async (tx) => {
             if (!repo) return;
+            const previousRefs = editing ? getTransactionReceiptRefs(editing) : [];
             const next = await repo.upsertTransaction(tx, currentUser);
             refreshState(next);
+            const nextRefs = getTransactionReceiptRefs(tx);
+            const removedRefs = previousRefs.filter((ref) => !nextRefs.includes(ref));
+            if (removedRefs.length > 0) {
+              const stillUsed = next.transactions.flatMap(getTransactionReceiptRefs);
+              await Promise.all(removedRefs.map((ref) => deleteReceiptIfUnused(ref, stillUsed)));
+            }
             setModalType(null);
             setEditing(null);
             notify('Transaksi berhasil disimpan');
@@ -344,7 +364,9 @@ export function FinancePage() {
       {detailTx && (
         <TransactionDetailModal
           transaction={detailTx}
-          allUsedRefs={db.transactions.flatMap((x) => (x.photos?.length ? x.photos : x.photo ? [x.photo] : []))}
+          otherUsedRefs={db.transactions
+            .filter((x) => x.id !== detailTx.id)
+            .flatMap(getTransactionReceiptRefs)}
           onClose={() => setDetailTx(null)}
           onUpdate={async (updated) => {
             if (!repo) return;
@@ -361,12 +383,12 @@ export function FinancePage() {
 
 function TransactionDetailModal({
   transaction,
-  allUsedRefs,
+  otherUsedRefs,
   onClose,
   onUpdate,
 }: {
   transaction: Transaction;
-  allUsedRefs: string[];
+  otherUsedRefs: string[];
   onClose: () => void;
   onUpdate: (t: Transaction) => void;
 }) {
@@ -389,8 +411,8 @@ function TransactionDetailModal({
   }, [refs]);
 
   const removePhoto = async (ref: string) => {
-    await deleteReceiptIfUnused(ref, allUsedRefs);
     const next = refs.filter((x) => x !== ref);
+    await deleteReceiptIfUnused(ref, [...next, ...otherUsedRefs]);
     onUpdate({ ...transaction, photo: next[0], photos: next.length ? next : undefined });
   };
 
@@ -481,7 +503,8 @@ function TransactionFormModal({
     (edit?.items || [{ name: '', qty: 1, unit: 'pcs', price: 0 }]).map((i) => formatQuantity(i.qty))
   );
   const [photos, setPhotos] = useState<string[]>(edit?.photos || (edit?.photo ? [edit.photo] : []));
-  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<Array<{ index: number; url: string }>>([]);
+  const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -490,8 +513,10 @@ function TransactionFormModal({
   useEffect(() => {
     let alive = true;
     (async () => {
-      const previews = await Promise.all(photos.map(readReceipt));
-      if (alive) setPhotoPreviews(previews.filter(Boolean));
+      const previews = await Promise.all(
+        photos.map(async (ref, index) => ({ index, url: await readReceipt(ref) }))
+      );
+      if (alive) setPhotoPreviews(previews.filter((item) => item.url));
     })();
     return () => {
       alive = false;
@@ -500,14 +525,32 @@ function TransactionFormModal({
 
   const total = items.reduce((a, i) => a + i.price, 0) + parseRupiah(extra);
 
-  const addPhotoFiles = (files: FileList | null) => {
-    Array.from(files || []).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setPhotos((prev) => [...prev, String(reader.result || '')]);
-      };
-      reader.readAsDataURL(file);
-    });
+  const addPhotoFiles = async (files: FileList | null) => {
+    const list = Array.from(files || []);
+    if (list.length === 0) return;
+    setPhotoError('');
+    const maxPhotos = 8;
+    const available = Math.max(0, maxPhotos - photos.length);
+    if (available === 0) {
+      setPhotoError(`Maksimal ${maxPhotos} foto nota per transaksi.`);
+      return;
+    }
+    const accepted: string[] = [];
+    let firstError = '';
+    for (const file of list.slice(0, available)) {
+      try {
+        accepted.push(await optimizeImageFile(file));
+      } catch (err) {
+        if (!firstError) firstError = err instanceof Error ? err.message : 'Gagal membaca gambar.';
+      }
+    }
+    if (list.length > available) {
+      firstError = `Maksimal ${maxPhotos} foto nota per transaksi.`;
+    }
+    if (accepted.length > 0) {
+      setPhotos((prev) => [...prev, ...accepted].slice(0, maxPhotos));
+    }
+    if (firstError) setPhotoError(firstError);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -524,19 +567,19 @@ function TransactionFormModal({
       const validItems = items.every(
         (i) => i.name.trim() && Number.isFinite(i.qty) && i.qty > 0 && Number.isFinite(i.price) && i.price >= 0
       );
-      if (
-        !validItems ||
-        !Number.isFinite(total) ||
-        total <= 0 ||
-        personalAmount < 0 ||
-        personalAmount > total ||
-        (funding === 'Ustadz' && personalAmount !== 0) ||
-        (funding === 'Pribadi' && personalAmount !== total) ||
-        (funding === 'Gabungan' && (personalAmount === 0 || personalAmount === total)) ||
-        reimbursedAmount < 0 ||
-        reimbursedAmount > personalAmount - previousReimbursed
-      ) {
-        window.alert('Periksa sumber dana, nominal talangan, item, dan penggantian.');
+      if (!validItems) {
+        window.alert('Periksa rincian barang: nama, jumlah, dan harga harus valid.');
+        return;
+      }
+      const fundingError = validatePersonalFunding({
+        funding,
+        total,
+        personalAmount,
+        previousReimbursed,
+        newReimbursement: Number(reimbursedAmount) || 0,
+      });
+      if (fundingError) {
+        window.alert(fundingError);
         return;
       }
     }
@@ -736,13 +779,32 @@ function TransactionFormModal({
                   value={funding}
                   onChange={(e) => {
                     const next = e.target.value as Funding;
+                    if (next === funding) return;
+                    if (next === 'Ustadz') {
+                      if (previousReimbursed > 0) return;
+                      setFunding(next);
+                      setPersonalAmount(0);
+                      return;
+                    }
+                    if (next === 'Pribadi') {
+                      if (total > 0 && total < previousReimbursed) return;
+                      setFunding(next);
+                      setPersonalAmount(total);
+                      return;
+                    }
                     setFunding(next);
-                    if (next === 'Ustadz') setPersonalAmount(0);
-                    if (next === 'Pribadi') setPersonalAmount(total);
+                    if (total <= 0) {
+                      setPersonalAmount(0);
+                      return;
+                    }
+                    const midpoint = Math.max(1, Math.round(total / 2));
+                    const suggested =
+                      personalAmount > 0 && personalAmount < total ? personalAmount : midpoint;
+                    setPersonalAmount(Math.min(total, Math.max(previousReimbursed, suggested)));
                   }}
                 >
-                  <option value="Ustadz">Ustadz</option>
-                  <option value="Pribadi">Pribadi</option>
+                  <option value="Ustadz" disabled={previousReimbursed > 0}>Ustadz</option>
+                  <option value="Pribadi" disabled={total > 0 && total < previousReimbursed}>Pribadi</option>
                   <option value="Gabungan">Gabungan</option>
                 </select>
               </label>
@@ -805,34 +867,37 @@ function TransactionFormModal({
               ref={cameraRef}
               hidden
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               capture="environment"
               onChange={(e) => {
-                addPhotoFiles(e.target.files);
-                e.currentTarget.value = '';
+                const input = e.currentTarget;
+                void addPhotoFiles(input.files);
+                input.value = '';
               }}
             />
             <input
               ref={galleryRef}
               hidden
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               multiple
               onChange={(e) => {
-                addPhotoFiles(e.target.files);
-                e.currentTarget.value = '';
+                const input = e.currentTarget;
+                void addPhotoFiles(input.files);
+                input.value = '';
               }}
             />
+            {photoError && <span className="badge red">{photoError}</span>}
             {photoPreviews.length > 0 && (
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {photoPreviews.map((src, i) => (
-                  <div key={i} style={{ position: 'relative', width: 68, height: 68 }}>
-                    <img src={src} alt={`Nota ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
+                {photoPreviews.map(({ index, url }) => (
+                  <div key={index} style={{ position: 'relative', width: 68, height: 68 }}>
+                    <img src={url} alt={`Nota ${index + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
                       style={{ position: 'absolute', top: 2, right: 2, padding: 2 }}
-                      onClick={() => setPhotos((prev) => prev.filter((_, x) => x !== i))}
+                      onClick={() => setPhotos((prev) => prev.filter((_, x) => x !== index))}
                     >
                       <X size={11} />
                     </button>

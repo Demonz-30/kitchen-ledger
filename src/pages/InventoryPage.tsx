@@ -51,7 +51,7 @@ export function InventoryPage() {
 
   const handleAddIngredient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repo || !ingName.trim()) return;
+    if (!repo || !canWrite || !ingName.trim()) return;
     const ing: Ingredient = {
       id: createId(),
       name: ingName.trim(),
@@ -77,7 +77,7 @@ export function InventoryPage() {
 
   const handleAddBatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repo || !batchIngId) return;
+    if (!repo || !canWrite || !batchIngId) return;
     const qty = Number(batchQty);
     const cost = Number(batchCost);
     if (!Number.isFinite(qty) || qty <= 0) return;
@@ -103,7 +103,7 @@ export function InventoryPage() {
   };
 
   const handleWasteAdjust = async (ing: Ingredient, type: 'waste' | 'adjustment') => {
-    if (!repo) return;
+    if (!repo || !canWrite) return;
     const raw = window.prompt(
       type === 'waste'
         ? `Jumlah waste untuk ${ing.name} (${ing.unit}):`
@@ -120,7 +120,7 @@ export function InventoryPage() {
 
   const handleRunOpname = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repo) return;
+    if (!repo || !canWrite) return;
     const parsed: Record<string, number> = {};
     for (const [k, v] of Object.entries(opnameCounts)) {
       if (v.trim() !== '' && Number.isFinite(Number(v))) {

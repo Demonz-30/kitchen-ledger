@@ -2,8 +2,13 @@ name: Build Kitchen Ledger APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main, master ]
   push:
     branches: [ main, master ]
+
+permissions:
+  contents: read
 
 jobs:
   build-android:
@@ -52,12 +57,18 @@ jobs:
       - name: Verify APK metadata and packaged web assets
         shell: bash
         run: |
+          set -euo pipefail
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           APKA="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          ANDROID_VERSION="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' android/app/build.gradle | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -n 1)"
+          test -n "$VERSION_CODE"
+          test "$PACKAGE_VERSION" = "$ANDROID_VERSION"
           test -f "$APK"
           test "$("$APKA" manifest application-id "$APK")" = "com.demonzdev.kitchenledger"
-          test "$("$APKA" manifest version-name "$APK")" = "2.0.1"
-          test "$("$APKA" manifest version-code "$APK")" = "3"
+          test "$("$APKA" manifest version-name "$APK")" = "$ANDROID_VERSION"
+          test "$("$APKA" manifest version-code "$APK")" = "$VERSION_CODE"
           mkdir -p apk-verify
           unzip -q "$APK" 'assets/public/*' -d apk-verify
           while IFS= read -r -d '' asset; do
@@ -70,6 +81,6 @@ jobs:
       - name: Upload verified V2 APK
         uses: actions/upload-artifact@v4
         with:
-          name: kitchen-ledger-v2.0.1-debug-apk
+          name: kitchen-ledger-debug-apk-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
