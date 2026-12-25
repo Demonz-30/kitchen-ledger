@@ -242,7 +242,7 @@ function AppShell() {
         <div className="offline-badge">
           <div>
             <span className="status-dot" />
-            {online ? 'Siap Offline & Sinkron' : 'Mode Offline Aktif'}
+            {online ? t('common.offlineReady') : t('common.offlineActive')}
           </div>
           <div className="muted" style={{ marginTop: 4 }}>
             DB: {storageKind.toUpperCase()}
@@ -296,7 +296,7 @@ function AppShell() {
               aria-label="Buka Command Palette"
             >
               <Search size={14} />
-              <span>Cari cepat...</span>
+              <span>{t('common.search')}</span>
               <span className="kbd">Ctrl K</span>
             </button>
             <NotificationsPopover />

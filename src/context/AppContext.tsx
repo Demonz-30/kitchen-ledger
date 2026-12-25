@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createEmptyDatabase } from '../db/defaults';
 import { KitchenRepository } from '../db/repository';
 import { createStorageAdapter } from '../db/storage';
@@ -39,6 +41,10 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+const PAGE_IDS: PageId[] = [
+  'dashboard', 'inventory', 'recipes', 'procurement', 'production', 'finance', 'safety',
+  'team', 'reports', 'menu', 'settings', 'about', 'support', 'feedback', 'privacy', 'terms',
+];
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -49,6 +55,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [repo, setRepo] = useState<KitchenRepository | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [page, setPageState] = useState<PageId>('dashboard');
+  const pageRef = useRef(page);
   const [cameFromMenu, setCameFromMenu] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -64,16 +71,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = (e: PopStateEvent) => {
       const state = e.state as { page?: PageId; fromMenu?: boolean } | null;
       if (state?.page) {
         setPageState(state.page);
         setCameFromMenu(Boolean(state.fromMenu));
+      } else {
+        const hashPage = window.location.hash.slice(1) as PageId;
+        if (PAGE_IDS.includes(hashPage)) setPageState(hashPage);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Capacitor forwards Android system back and gesture back here. Use browser history
+  // first so the same previous-page behavior works on desktop and Android WebView.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    let listener: { remove: () => Promise<void> } | undefined;
+    void CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (canGoBack && window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      if (pageRef.current !== 'dashboard') {
+        window.history.replaceState({ page: 'dashboard' }, '', '#dashboard');
+        setCameFromMenu(false);
+        setPageState('dashboard');
+        return;
+      }
+      void CapacitorApp.exitApp();
+    }).then((handle) => {
+      if (active) listener = handle;
+      else void handle.remove();
+    });
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+    };
   }, []);
 
   useEffect(() => {

@@ -20,6 +20,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { localize } from '../i18n';
 import { verifyDatabaseIntegrity } from '../db/migrations';
 import { buildSampleKitchenDatabase } from '../db/sampleData';
 import { createBackupZip, parseBackupFile } from '../services/export';
@@ -51,6 +52,7 @@ const THEME_GALLERY: Array<{
 
 export function SettingsPage() {
   const { db, repo, storageKind, currentUser, notify, refreshState, setPage, lang, t, activeIdentity } = useApp();
+  const text = (id: string, en: string) => localize(lang, id, en);
   const fileRef = useRef<HTMLInputElement>(null);
   const logoRef = useRef<HTMLInputElement>(null);
   const coverRef = useRef<HTMLInputElement>(null);
@@ -173,11 +175,11 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="stack">
+    <div className="stack settings-page">
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Home size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Profil Dapur &amp; Rumah Tangga</h3>
-          <span className="badge">Universal Mode</span>
+          <h3><Home size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Profil Dapur & Rumah Tangga', 'Kitchen & Household Profile')}</h3>
+          <span className="badge">{text('Mode Universal', 'Universal Mode')}</span>
         </div>
         <div className="grid-2">
           <label className="field">
@@ -185,26 +187,26 @@ export function SettingsPage() {
             <input
               className="input"
               type="text"
-              placeholder="Contoh: Dapur Keluarga / Dapur Utama"
+              placeholder={text('Contoh: Dapur Keluarga / Dapur Utama', 'Example: Family Kitchen / Main Kitchen')}
               value={identityValue('name')}
               onChange={(e) => setIdentityField('name', e.target.value)}
               onBlur={() => commitIdentityField('name')}
             />
           </label>
           <label className="field">
-            Mode Operasional
+            {text('Mode Operasional', 'Operating Mode')}
             <select
               className="select"
               value={db.appearance.operationMode || 'culinary'}
               onChange={(e) => updateAppearance({ operationMode: e.target.value as OperationMode })}
             >
-              <option value="household">Rumah Tangga &amp; Keluarga</option>
-              <option value="culinary">Kuliner, Katering &amp; UMKM</option>
-              <option value="community">Komunitas, Asrama &amp; Pesantren</option>
+              <option value="household">{text('Rumah Tangga & Keluarga', 'Household & Family')}</option>
+              <option value="culinary">{text('Kuliner, Katering & UMKM', 'Culinary, Catering & SME')}</option>
+              <option value="community">{text('Komunitas, Asrama & Pesantren', 'Community, Dormitory & Islamic School')}</option>
             </select>
           </label>
           <label className="field">
-            <Globe size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />Bahasa / Language
+            <Globe size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />{text('Bahasa / Language', 'Language')}
             <select
               className="select"
               value={lang}
@@ -234,7 +236,7 @@ export function SettingsPage() {
                   if (!repo) return;
                   const next = await repo.switchOrganization(e.target.value, currentUser);
                   refreshState(next);
-                  notify('Organisasi aktif diganti');
+                  notify(text('Organisasi aktif diganti', 'Active organization changed'));
                 }}
               >
                 {(db.organizations || []).map((org) => (
@@ -249,7 +251,7 @@ export function SettingsPage() {
               <input
                 className="input"
                 type="text"
-                placeholder="Nama organisasi baru..."
+                placeholder={text('Nama organisasi baru...', 'New organization name...')}
                 value={newOrgName}
                 onChange={(e) => setNewOrgName(e.target.value)}
               />
@@ -271,7 +273,7 @@ export function SettingsPage() {
                   );
                   refreshState(next);
                   setNewOrgName('');
-                  notify('Organisasi baru dibuat');
+                  notify(text('Organisasi baru dibuat', 'Organization created'));
                 }}
               >
                 +
@@ -286,7 +288,7 @@ export function SettingsPage() {
             <input
               className="input"
               type="text"
-              placeholder="Contoh: Katering / Rumah Tangga"
+              placeholder={text('Contoh: Katering / Rumah Tangga', 'Example: Catering / Household')}
               value={identityValue('category')}
               onChange={(e) => setIdentityField('category', e.target.value)}
               onBlur={() => commitIdentityField('category')}
@@ -308,7 +310,7 @@ export function SettingsPage() {
             <input
               className="input"
               type="text"
-              placeholder="Alamat dapur..."
+              placeholder={text('Alamat dapur...', 'Kitchen address...')}
               value={identityValue('address')}
               onChange={(e) => setIdentityField('address', e.target.value)}
               onBlur={() => commitIdentityField('address')}
@@ -321,7 +323,7 @@ export function SettingsPage() {
           <input
             className="input"
             type="text"
-            placeholder="Deskripsi singkat dapur atau rumah tangga..."
+            placeholder={text('Deskripsi singkat dapur atau rumah tangga...', 'Short kitchen or household description...')}
             value={identityValue('description')}
             onChange={(e) => setIdentityField('description', e.target.value)}
             onBlur={() => commitIdentityField('description')}
@@ -369,20 +371,21 @@ export function SettingsPage() {
 
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Bell size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Notifikasi &amp; Suara</h3>
+          <h3><Bell size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Notifikasi & Suara', 'Notifications & Sound')}</h3>
           <button
             type="button"
             className="btn btn-outline btn-sm"
             onClick={() => playNotificationSound(notifPrefs.sound)}
           >
-            <Volume2 size={14} /> Tes Suara
+            <Volume2 size={14} /> {text('Tes Suara', 'Test Sound')}
           </button>
         </div>
         <div className="grid-2">
           <label className="field">
-            Suara Notifikasi
+            {text('Suara Notifikasi', 'Notification Sound')}
             <select
               className="select"
+              aria-label="Suara Notifikasi"
               value={notifPrefs.sound}
               onChange={async (e) => {
                 if (!repo) return;
@@ -395,7 +398,7 @@ export function SettingsPage() {
               <option value="chime">Chime (Default)</option>
               <option value="bell">Bell</option>
               <option value="soft">Soft</option>
-              <option value="none">Senyap (None)</option>
+              <option value="none">{text('Senyap (None)', 'Silent (None)')}</option>
             </select>
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: '1.2rem' }}>
@@ -408,19 +411,19 @@ export function SettingsPage() {
                 refreshState(next);
               }}
             />
-            Aktifkan Suara Notifikasi Lokal
+            {text('Aktifkan Suara Notifikasi Lokal', 'Enable Local Notification Sound')}
           </label>
         </div>
       </div>
 
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Palette size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Appearance Studio</h3>
+          <h3><Palette size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Studio Tampilan', 'Appearance Studio')}</h3>
           <span className="badge">Liquid Glass Engine</span>
         </div>
 
         <div className="stack">
-          <span className="muted">Theme Gallery</span>
+          <span className="muted">{text('Galeri Tema', 'Theme Gallery')}</span>
           <div className="grid-3">
             {THEME_GALLERY.map((preset) => {
               const isSelected =
@@ -444,7 +447,7 @@ export function SettingsPage() {
                       glassIntensity: preset.glassIntensity,
                       blurStrength: preset.blurStrength,
                     });
-                    notify(`Tema: ${preset.name}`);
+                    notify(`${text('Tema', 'Theme')}: ${preset.name}`);
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
@@ -469,7 +472,7 @@ export function SettingsPage() {
 
         <div className="grid-3">
           <label className="field">
-            Tema
+            {text('Tema', 'Theme')}
             <select
               className="select"
               value={db.appearance.theme}
@@ -507,7 +510,7 @@ export function SettingsPage() {
           )}
 
           <label className="field">
-            Kepadatan Tata Letak
+            {text('Kepadatan Tata Letak', 'Layout Density')}
             <select
               className="select"
               value={db.appearance.density}
@@ -556,7 +559,7 @@ export function SettingsPage() {
 
         <div className="row-between">
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <span className="muted">Warna Aksen:</span>
+            <span className="muted">{text('Warna Aksen:', 'Accent Color:')}</span>
             {ACCENT_PRESETS.map((color) => (
               <button
                 key={color}
@@ -605,7 +608,7 @@ export function SettingsPage() {
 
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Database size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Database, Backup & Restore</h3>
+          <h3><Database size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Database, Backup & Restore', 'Database, Backup & Restore')}</h3>
           <span className="badge green">Engine: {storageKind.toUpperCase()} · Schema v{db.schemaVersion}</span>
         </div>
         <div className="header-actions">
@@ -630,7 +633,7 @@ export function SettingsPage() {
                 details: 'Memuat data contoh dapur dari Pengaturan',
               });
               refreshState(next);
-              notify('Data contoh dapur berhasil dimuat');
+              notify(text('Data contoh dapur berhasil dimuat', 'Sample kitchen data loaded'));
             }}
           >
             <Sparkles size={16} /> Muat Data Contoh
@@ -646,7 +649,7 @@ export function SettingsPage() {
 
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Smartphone size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Arsitektur Offline &amp; Sinkronisasi</h3>
+          <h3><Smartphone size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Arsitektur Offline & Sinkronisasi', 'Offline Architecture & Sync')}</h3>
           <span className="badge">Honest Assessment</span>
         </div>
         <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>
@@ -658,7 +661,7 @@ export function SettingsPage() {
 
       <div className="glass-panel card-pad stack">
         <div className="row-between">
-          <h3><Info size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />Informasi, Dukungan &amp; Legal</h3>
+          <h3><Info size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />{text('Informasi, Dukungan & Legal', 'Information, Support & Legal')}</h3>
           <span className="badge">v{APP_VERSION}</span>
         </div>
         <div className="header-actions">

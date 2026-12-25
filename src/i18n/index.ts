@@ -128,3 +128,7 @@ export function translate(lang: Language | undefined, key: TranslationKey): stri
   const dict = lang === 'en' ? EN_DICT : ID_DICT;
   return dict[key] ?? ID_DICT[key];
 }
+
+export function localize(lang: Language | undefined, idText: string, enText: string): string {
+  return lang === 'en' ? enText : idText;
+}

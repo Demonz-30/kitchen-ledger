@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { localize } from '../i18n';
 
 const CAPABILITIES = [
   {
@@ -39,16 +40,17 @@ const CAPABILITIES = [
 ];
 
 export function AboutPage() {
-  const { db, storageKind, setPage, can } = useApp();
+  const { db, storageKind, setPage, can, lang, t } = useApp();
+  const text = (id: string, en: string) => localize(lang, id, en);
   const modeLabel =
     db.appearance.operationMode === 'household'
-      ? 'Rumah Tangga'
+      ? text('Rumah Tangga', 'Household')
       : db.appearance.operationMode === 'community'
-        ? 'Komunitas & Asrama'
-        : 'Kuliner & Umum';
+        ? text('Komunitas & Asrama', 'Community & Dormitory')
+        : text('Kuliner & Umum', 'Culinary & General');
 
   return (
-    <div className="stack">
+    <div className="stack about-page">
       <section className="glass-panel card-pad stack">
         <div className="row-between">
           <div className="about-brand-identity">
@@ -58,7 +60,7 @@ export function AboutPage() {
               className="brand-full-logo about-brand-logo"
             />
             <div>
-              <p className="eyebrow">TENTANG APLIKASI</p>
+              <p className="eyebrow">{text('TENTANG APLIKASI', 'ABOUT THE APP')}</p>
               <h2 style={{ margin: 0 }}>{db.appearance.kitchenName || 'Kitchen Ledger'}</h2>
               <p className="muted" style={{ margin: '0.2rem 0 0' }}>
                 Versi {APP_VERSION} · Mode {modeLabel} · Storage {storageKind.toUpperCase()}
@@ -99,12 +101,12 @@ export function AboutPage() {
       <section className="glass-panel card-pad stack">
         <h3 style={{ margin: 0 }}>
           <Info size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-          Navigasi Cepat Informasi & Pengaturan
+          {text('Navigasi Cepat Informasi & Pengaturan', 'Quick Information & Settings')}
         </h3>
         <div className="header-actions">
           {can('settings:manage') && (
             <button type="button" className="btn btn-outline" onClick={() => setPage('settings')}>
-              <Settings size={15} /> Pengaturan & Tampilan
+              <Settings size={15} /> {t('settings.title')}
             </button>
           )}
           <button type="button" className="btn btn-outline" onClick={() => setPage('support')}>
@@ -130,7 +132,7 @@ export function AboutPage() {
             <div className="muted">Schema DB v{db.schemaVersion} · {db.transactions.length} transaksi tersimpan lokal</div>
           </div>
         </div>
-        <span className="badge green">Offline Ready</span>
+        <span className="badge green">{t('common.offlineReady')}</span>
       </section>
     </div>
   );

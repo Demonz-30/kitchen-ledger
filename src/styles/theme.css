@@ -24,6 +24,8 @@
   --text-primary: #f8f9fc;
   --text-secondary: #a8abc0;
   --text-muted: #767990;
+  --text-on-accent: #ffffff;
+  --text-on-danger: #ffffff;
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
@@ -49,6 +51,8 @@
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
+  --text-on-accent: #102033;
+  --text-on-danger: #3b0710;
   --shadow-glass:
     0 12px 34px rgba(15, 23, 42, 0.08),
     inset 0 1px 0 var(--border-specular);
@@ -499,7 +503,7 @@ h3 {
 
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, #6366f1));
-  color: #fff;
+  color: var(--text-on-accent);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 36%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
@@ -845,7 +849,7 @@ table.data-table {
   padding: 0.75rem 1.1rem;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-accent);
   font-size: 0.84rem;
   font-weight: 600;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
@@ -889,7 +893,7 @@ table.data-table {
 
 .tab-btn.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-accent);
   border-color: var(--accent);
 }
 
@@ -960,7 +964,7 @@ table.data-table {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--danger);
-  color: #fff;
+  color: var(--text-on-danger);
   font-size: 0.58rem;
   font-weight: 700;
   display: grid;
@@ -1057,6 +1061,57 @@ table.data-table {
   .textarea {
     font-size: max(1rem, 1em);
   }
+
+  /* Dedicated mobile layouts for settings, about, and feedback; desktop rules remain unchanged. */
+  .settings-page .glass-panel,
+  .about-page .glass-panel,
+  .feedback-page .glass-panel {
+    padding: 0.9rem;
+  }
+
+  .settings-page .row-between,
+  .about-page .row-between,
+  .feedback-page .row-between {
+    align-items: flex-start;
+  }
+
+  .settings-page .header-actions,
+  .about-page .header-actions,
+  .feedback-page .header-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .settings-page .header-actions > .btn,
+  .about-page .header-actions > .btn,
+  .feedback-page .header-actions > .btn,
+  .feedback-page .header-actions > a {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .about-page .about-brand-identity {
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+  }
+
+  .about-page .about-brand-logo {
+    width: min(52vw, 180px);
+    flex-basis: auto;
+  }
+
+  .settings-page .glass-panel.interactive {
+    min-height: 0;
+  }
+
+  .feedback-page textarea {
+    min-height: 9rem;
+    resize: vertical;
+  }
+
   .nav-item,
   .btn,
   .dock-item {

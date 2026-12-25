@@ -2,6 +2,12 @@
 
 This changelog describes the current source tree. The repository has no release tags or verified public release history, so prior publication dates are not inferred.
 
+## 2.0.6 - Responsive layouts and navigation
+- Added dedicated mobile layouts for Settings, About, and Feedback without changing desktop layout.
+- Added Android system and gesture back navigation through the previous app page.
+- Added semantic light-mode foreground tokens and localized authentication, settings, about, and feedback UI.
+- Preserved the existing MP4/WebM splash choreography; no accurate Lottie replacement is available in the project.
+
 ## 2.0.5 - Windows release pipeline correction
 - Disabled Electron Builder's implicit tag publishing so GitHub Actions controls publication explicitly.
 - Retained the Windows x64 NSIS installer and signed Android release workflow.
