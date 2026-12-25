@@ -76,8 +76,10 @@ jobs:
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -n 1)"
           [[ -n "$ANDROID_VERSION" && -n "$VERSION_CODE" ]]
           [[ "$PACKAGE_VERSION" == "$ANDROID_VERSION" ]]
-          TAG="$GITHUB_REF_NAME"
-          [[ "$TAG" == "v${ANDROID_VERSION}" ]]
+          TAG="v${ANDROID_VERSION}"
+          if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
+            [[ "$GITHUB_REF_NAME" == "$TAG" ]]
+          fi
           PREVIOUS_TAG=''
           while IFS= read -r CANDIDATE_TAG; do
             if [[ "$CANDIDATE_TAG" != "$TAG" && "$(printf '%s\n' "$CANDIDATE_TAG" "$TAG" | sort -V | tail -n 1)" == "$TAG" ]]; then
@@ -127,6 +129,8 @@ jobs:
           test "$("$APKANALYZER" manifest application-id "$APK")" = 'com.demonzdev.kitchenledger'
           test "$("$APKANALYZER" manifest version-name "$APK")" = "$VERSION"
           test "$("$APKANALYZER" manifest version-code "$APK")" = "$VERSION_CODE"
+          test "$("$APKANALYZER" manifest min-sdk "$APK")" = '24'
+          test "$("$APKANALYZER" manifest target-sdk "$APK")" = '36'
           mkdir -p release-verify
           unzip -q "$APK" 'assets/public/*' -d release-verify
           while IFS= read -r -d '' asset; do
@@ -176,6 +180,48 @@ jobs:
           test -n "$PUBLIC_REPOSITORY"
           test "$(gh api "repos/$PUBLIC_REPOSITORY" --jq .private)" = false
 
+      - name: Prepare public distribution page
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          PUBLIC_REPOSITORY: ${{ vars.PUBLIC_DISTRIBUTION_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          mkdir -p public-distribution
+          cp release-assets/Kitchen-Ledger-v"$VERSION".apk public-distribution/
+          cp release-assets/SHA256SUMS release-assets/SIGNATURE-VERIFICATION.txt release-assets/APK-METADATA.txt public-distribution/
+          cp release-assets/RELEASE_NOTES.md release-assets/CHANGELOG.md public-distribution/
+          cat > public-distribution/README.md <<EOF
+          # Kitchen Ledger $VERSION for Android
+
+          Kitchen Ledger is an offline-first kitchen operations app. This page contains the signed Android installer and release verification details.
+
+          ## Download
+
+          [Download Kitchen-Ledger-v$VERSION.apk](https://github.com/$PUBLIC_REPOSITORY/releases/download/v$VERSION/Kitchen-Ledger-v$VERSION.apk)
+
+          Version: **$VERSION**<br>
+          Android version code: **$VERSION_CODE**<br>
+          Minimum Android: **Android 7.0 (API 24)**
+
+          ## Install
+
+          1. Download the APK on your Android device.
+          2. Open the file. If prompted, allow your browser or file manager to install unknown apps.
+          3. Confirm installation, then open Kitchen Ledger.
+
+          ## Verify download
+
+          Compare the APK's SHA-256 digest with SHA256SUMS. On Android, a trusted checksum utility can calculate SHA-256; on Windows use Get-FileHash Kitchen-Ledger-v$VERSION.apk -Algorithm SHA256.
+
+          ## Release notes
+
+          See [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). Signature details are in SIGNATURE-VERIFICATION.txt.
+          EOF
+
+          cp public-distribution/README.md release-assets/README.md
+
       - name: Publish APK and checksums to public repository
         uses: softprops/action-gh-release@v2
         with:
@@ -183,9 +229,12 @@ jobs:
           token: ${{ secrets.PUBLIC_DISTRIBUTION_TOKEN }}
           tag_name: ${{ needs.build.outputs.release_tag }}
           name: Kitchen Ledger ${{ needs.build.outputs.release_tag }}
-          body_path: release-assets/RELEASE_NOTES.md
+          body_path: release-assets/README.md
           files: |
             release-assets/Kitchen-Ledger-v${{ needs.build.outputs.version_name }}.apk
             release-assets/SHA256SUMS
             release-assets/SIGNATURE-VERIFICATION.txt
             release-assets/APK-METADATA.txt
+            release-assets/README.md
+            release-assets/RELEASE_NOTES.md
+            release-assets/CHANGELOG.md
