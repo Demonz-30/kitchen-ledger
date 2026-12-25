@@ -1,13 +1,13 @@
-# Kitchen Ledger 2.0.1
+# Kitchen Ledger 2.0.2
 
 **Package:** `com.demonzdev.kitchenledger`
-**Android version code:** `3`
+**Android version code:** `4`
 **Minimum Android API:** `24`
 **Target Android API:** `36`
 
 Kitchen Ledger is an offline-first kitchen operations app. The current project includes inventory and batch tracking, recipes, purchase orders, production, finance, food safety, team access, reports, and local backup/restore.
 
-This release candidate is prepared from the project version already declared as `2.0.1`. No public release or previous public APK was found during audit. Release date, APK size, checksum, and signing certificate details are supplied with the built APK verification assets.
+This release improves Android startup continuity, mobile notification controls, notification audio headroom, and render efficiency. Release date, APK size, checksum, and signing certificate details are supplied with the built APK verification assets.
 
 ## Known limitations
 

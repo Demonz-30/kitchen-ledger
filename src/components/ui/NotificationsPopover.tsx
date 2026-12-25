@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Bell, Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { computeKitchenInsights } from '../../services/insights';
@@ -8,7 +8,7 @@ export function NotificationsPopover() {
   const { db, repo, currentUser, setPage, refreshState, notify } = useApp();
   const [open, setOpen] = useState(false);
   const [remTitle, setRemTitle] = useState('');
-  const insights = computeKitchenInsights(db);
+  const insights = useMemo(() => computeKitchenInsights(db), [db]);
   const reminders = db.reminders || [];
   const pendingReminders = reminders.filter((r) => !r.done);
   const count = insights.smartAlerts.length + pendingReminders.length;
@@ -34,13 +34,14 @@ export function NotificationsPopover() {
   return (
     <div className="popover-wrap">
       <button
-        className="btn btn-outline btn-sm"
-        aria-label="Notifikasi Operasional"
+        type="button"
+        className="btn btn-outline notification-trigger"
+        aria-label={`Notifikasi Operasional${count > 0 ? `, ${count} belum dibaca` : ''}`}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <Bell size={16} />
-        {count > 0 && <span className="badge red">{count}</span>}
+        <Bell className="notification-icon" size={19} aria-hidden="true" />
+        {count > 0 && <span className="badge red notification-badge">{count}</span>}
       </button>
 
       {open && (

@@ -2,7 +2,12 @@
 
 This changelog describes the current source tree. The repository has no release tags or verified public release history, so prior publication dates are not inferred.
 
-## 2.0.1 - Current project version
+## 2.0.2 - Android polish and performance
+- Added a branded first-frame startup placeholder and video poster to remove WebView blank-frame flicker.
+- Reworked the notification bell for a dedicated 44dp mobile touch target and viewport-safe popover.
+- Added notification audio headroom with a dynamics compressor and memoized insight calculations.
+
+## 2.0.1
 
 - Added the current offline-first kitchen operations app with dashboard, inventory and batches, recipes, procurement, production, finance, food safety, team workflows, reports, and settings.
 - Added Android packaging through Capacitor, including local PDF saving and branded launcher/splash assets.

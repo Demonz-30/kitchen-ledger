@@ -121,6 +121,14 @@ export function StartupIntro({
   const showVideo = effectiveStage === 'video' && !videoFailed && videoSources.length > 0;
   const isLeaving = leaving || (effectiveStage === 'flight' && !geometry);
 
+  // Remove the static HTML placeholder only after this overlay exists, so a slow Android
+  // WebView never exposes an empty frame between native startup and React initialization.
+  useEffect(() => {
+    const placeholder = document.getElementById('startup-placeholder');
+    if (placeholder) placeholder.setAttribute('hidden', '');
+    return () => placeholder?.removeAttribute('hidden');
+  }, []);
+
   const restoreTarget = useCallback(() => {
     const target = targetRef.current;
     if (!target) return;
@@ -500,6 +508,7 @@ export function StartupIntro({
           muted
           playsInline
           preload="auto"
+          poster={FULL_LOGO}
         />
       )}
 

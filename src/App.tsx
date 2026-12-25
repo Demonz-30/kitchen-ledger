@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -119,6 +119,8 @@ function AppShell() {
     };
   }, []);
 
+  const insights = useMemo(() => computeKitchenInsights(db), [db]);
+
   if (startupError) {
     return (
       <div className="modal-backdrop">
@@ -153,7 +155,6 @@ function AppShell() {
   const opsNav = visibleNav.filter((item) => item.group === 'ops');
   const metaNav = visibleNav.filter((item) => item.group === 'meta');
   const activeNav = visibleNav.find((n) => n.id === page) || visibleNav[0];
-  const insights = computeKitchenInsights(db);
   const dockPrimaryIds: PageId[] = ['dashboard', 'inventory', 'production', 'finance'];
   const dockItems = visibleNav.filter((item) => dockPrimaryIds.includes(item.id));
   const kitchenTitle = activeIdentity.name?.trim() || 'KITCHEN';

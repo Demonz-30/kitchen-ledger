@@ -33,6 +33,8 @@ export function playNotificationSound(preset: SoundPreset = 'chime'): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    const compressor =
+      typeof ctx.createDynamicsCompressor === 'function' ? ctx.createDynamicsCompressor() : null;
 
     if (preset === 'bell') {
       osc.type = 'triangle';
@@ -49,15 +51,31 @@ export function playNotificationSound(preset: SoundPreset = 'chime'): void {
     }
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+    // Keep the signal clearly audible at normal media volume, while the compressor
+    // prevents stacked reminder sounds from clipping on small Android speakers.
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
 
+    if (compressor) {
+      compressor.threshold.setValueAtTime(-18, now);
+      compressor.knee.setValueAtTime(12, now);
+      compressor.ratio.setValueAtTime(4, now);
+      compressor.attack.setValueAtTime(0.003, now);
+      compressor.release.setValueAtTime(0.18, now);
+    }
+
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    if (compressor) {
+      gain.connect(compressor);
+      compressor.connect(ctx.destination);
+    } else {
+      gain.connect(ctx.destination);
+    }
     osc.onended = () => {
       try {
         osc.disconnect();
         gain.disconnect();
+        compressor?.disconnect();
       } catch {
         // Ignore cleanup after context close
       }

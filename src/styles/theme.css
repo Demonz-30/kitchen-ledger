@@ -146,6 +146,7 @@ textarea:focus-visible {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .sidebar {
@@ -800,6 +801,32 @@ table.data-table {
   background: var(--surface-elevated);
 }
 
+.notification-trigger {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+.notification-icon {
+  flex: 0 0 auto;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 2px solid var(--surface-elevated);
+  font-size: 0.58rem;
+  line-height: 14px;
+  pointer-events: none;
+}
+
 .toast {
   position: fixed;
   right: 1.25rem;
@@ -970,6 +997,39 @@ table.data-table {
     -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.65);
     border: 1px solid var(--border-specular);
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), inset 0 1px 0 var(--border-specular);
+  }
+  .top-header {
+    align-items: flex-start;
+    gap: 0.7rem;
+  }
+  .header-leading {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .header-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .cmd-trigger {
+    min-width: 0;
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .cmd-trigger span:not(.kbd) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .popover-panel {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 7.2rem);
+    left: 0.75rem;
+    right: 0.75rem;
+    width: auto;
+    max-height: min(70dvh, 480px);
   }
   .grid-kpi,
   .grid-2,
