@@ -1,127 +1,253 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, BarChart3, Bell, Camera, ChevronRight, Download, EllipsisVertical, FileSpreadsheet, FileText, Filter, Home, Image as ImageIcon, Landmark, List, Plus, Search, Settings, Trash2, Upload, Wallet, X } from 'lucide-react'
-import { jsPDF } from 'jspdf'
-import * as XLSX from 'xlsx'
-import JSZip from 'jszip'
-import { Directory, Filesystem } from '@capacitor/filesystem'
-import { Capacitor, registerPlugin } from '@capacitor/core'
-import './App.css'
+import { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  BookOpen,
+  ChefHat,
+  EllipsisVertical,
+  Home,
+  LayoutGrid,
+  LogOut,
+  Package,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShoppingBag,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { AuthGate } from './components/AuthGate';
+import { CommandPalette } from './components/ui/CommandPalette';
+import { NotificationsPopover } from './components/ui/NotificationsPopover';
+import { AppProvider, useApp, type PageId } from './context/AppContext';
+import { DashboardPage } from './pages/DashboardPage';
+import { FinancePage } from './pages/FinancePage';
+import { InventoryPage } from './pages/InventoryPage';
+import { ProcurementPage } from './pages/ProcurementPage';
+import { ProductionPage } from './pages/ProductionPage';
+import { RecipesPage } from './pages/RecipesPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { SafetyPage } from './pages/SafetyPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { TeamPage } from './pages/TeamPage';
+import { ROLE_LABELS } from './services/auth';
+import { computeKitchenInsights } from './services/insights';
+import type { Permission } from './types';
 
-type Meal = 'Makan Pagi' | 'Makan Siang' | 'Makan Sore' | 'Umum'
-type Item = { name: string; qty: number; unit: string; price: number }
-type Funding = 'Ustadz' | 'Pribadi' | 'Gabungan'
-type Reimbursement = { id:string; transactionId:string; date:string; amount:number; note:string }
-type Tx = { id: string; type: 'income' | 'expense' | 'reimbursement'; date: string; amount: number; note: string; source?: string; store?: string; meal?: Meal; category?: string; items?: Item[]; pricing?: 'total' | 'unit'; extra?: number; photo?: string; photos?: string[]; funding?: Funding; personalAmount?: number; reimbursed?: boolean; reimbursedAmount?: number; reimbursementDate?: string; reimbursements?: Reimbursement[] }
-const meals: Meal[] = ['Makan Pagi','Makan Siang','Makan Sore','Umum']
-const initial: Tx[] = []
-const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2)
-const rupiah=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number.isFinite(n)?n:0)
-// Nominal disimpan dalam satuan Rupiah penuh (Rp 60.000 => 60000), tanpa faktor pengali tersembunyi.
-const parseRupiah=(value:string|number)=>{if(typeof value==='number')return Number.isFinite(value)?Math.round(value):0;const digits=value.normalize('NFKC').replace(/\D/g,'');return digits?Number(digits):0}
-const formatNominalInput=(value:string|number)=>{if(value==='')return '';const n=parseRupiah(value);return n>0?`Rp ${Math.round(n).toLocaleString('id-ID')}`:value==='0'?'Rp 0':''}
-const parseQuantity=(value:string)=>{const normalized=value.trim().replace(',','.');if(!normalized)return NaN;if(normalized.includes('/')){const [numerator,denominator]=normalized.split('/').map(Number);return denominator&&Number.isFinite(numerator)&&Number.isFinite(denominator)?numerator/denominator:NaN}return Number(normalized)}
-const formatQuantity=(value:number)=>Number.isFinite(value)?String(value).replace('.',','):''
-const itemTotal=(tx:Tx,item:Item)=>tx.pricing==='total'?item.price:item.qty*item.price
-const unitLabel=(unit:string)=>{const names:Record<string,string>={pcs:'Pcs',kg:'Kg',gram:'Gram',liter:'Liter',pack:'Pack'};return names[unit.toLowerCase()]||unit}
-const SCHEMA_VERSION=3
-const receiptPath=(txId:string,index=0,extension='jpg')=>`receipts/${txId}-${index}.${extension}`
-const imageExtension=(value:string)=>{const match=value.match(/^data:image\/([^;,]+)/i);const type=(match?.[1]||'jpeg').toLowerCase();return type==='png'?'png':type==='webp'?'webp':'jpg'}
-const imageMime=(path:string)=>path.toLowerCase().endsWith('.png')?'image/png':path.toLowerCase().endsWith('.webp')?'image/webp':'image/jpeg'
-async function persistReceipt(value:string,txId:string,index=0){if(!value.startsWith('data:'))return value;const comma=value.indexOf(',');if(comma<0)return value;try{const path=receiptPath(txId,index,imageExtension(value));await Filesystem.writeFile({path,data:value.slice(comma+1),directory:Directory.Data,recursive:true});return `native:${path}`}catch{return value}}
-async function readReceipt(value:string){if(!value?.startsWith('native:'))return value;try{const path=value.slice(7);const r=await Filesystem.readFile({path,directory:Directory.Data});return `data:${imageMime(path)};base64,${typeof r.data==='string'?r.data:''}`}catch{return ''}}
-async function normalizeReceiptImage(value:string){if(!value||typeof window==='undefined')return value;return new Promise<string>(resolve=>{const image=new Image();image.onload=()=>{const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');if(!context){resolve(value);return}context.drawImage(image,0,0);resolve(canvas.toDataURL(value.startsWith('data:image/png')?'image/png':'image/jpeg',.92))};image.onerror=()=>resolve(value);image.src=value})}
-function load(){try{const raw=JSON.parse(localStorage.getItem('kitchen-ledger-data')||'null');const rows=Array.isArray(raw)?raw:(raw?.transactions||initial);return rows.map((x:Tx)=>({...x,amount:parseRupiah(x.amount),type:x.type||'expense',meal:x.type==='expense'?(x.meal||'Umum'):x.meal,funding:x.type==='expense'?(x.funding||'Ustadz'):x.funding,personalAmount:parseRupiah(x.personalAmount||0),reimbursedAmount:x.reimbursedAmount!=null?parseRupiah(x.reimbursedAmount):(x.reimbursed?parseRupiah(x.personalAmount||0):0)}))}catch{return initial}}
+const NAV_ITEMS: Array<{
+  id: PageId;
+  label: string;
+  icon: typeof Home;
+  perm: Permission;
+}> = [
+  { id: 'dashboard', label: 'Dashboard', icon: Home, perm: 'dashboard:view' },
+  { id: 'inventory', label: 'Inventaris & FIFO', icon: Package, perm: 'inventory:view' },
+  { id: 'recipes', label: 'Resep & Menu', icon: BookOpen, perm: 'recipes:view' },
+  { id: 'procurement', label: 'Pengadaan & PO', icon: ShoppingBag, perm: 'procurement:view' },
+  { id: 'production', label: 'Produksi & Waste', icon: ChefHat, perm: 'production:view' },
+  { id: 'finance', label: 'Keuangan & Kas', icon: Wallet, perm: 'finance:view' },
+  { id: 'safety', label: 'Keamanan Pangan', icon: ShieldAlert, perm: 'safety:view' },
+  { id: 'team', label: 'Tim & Checklist', icon: Users, perm: 'team:view' },
+  { id: 'reports', label: 'Laporan & Analitik', icon: BarChart3, perm: 'reports:view' },
+  { id: 'settings', label: 'Appearance & Backup', icon: Settings, perm: 'settings:manage' },
+];
 
-type PdfSaver = { savePdf(options:{fileName:string;data:string}): Promise<{path:string}> }
-const PdfSaver = registerPlugin<PdfSaver>('PdfSaver')
-const arrayBufferToBase64=(buffer:ArrayBuffer)=>{let binary='';const bytes=new Uint8Array(buffer);for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary)}
+function AppShell() {
+  const { db, ready, currentUser, page, setPage, toast, can, logout, storageKind } = useApp();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [online, setOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-function App(){
- const [data,setData]=useState<Tx[]>(load); const [detail,setDetail]=useState<Tx|null>(null); const [page,setPage]=useState('Dashboard'); const [modal,setModal]=useState<'income'|'expense'|null>(null); const [editing,setEditing]=useState<Tx|null>(null); const [mealFilter,setMealFilter]=useState('Semua'); const [typeFilter,setTypeFilter]=useState('Semua'); const [query,setQuery]=useState(''); const [toast,setToast]=useState(''); const [drawerOpen,setDrawerOpen]=useState(false); const fileRef=useRef<HTMLInputElement>(null)
- useEffect(()=>{(async()=>{const migrated=await Promise.all(data.map(async t=>{const refs=t.photos?.length?t.photos:(t.photo?[t.photo]:[]);if(!refs.length)return t;const native=await Promise.all(refs.map((p,i)=>persistReceipt(p,t.id,i)));return {...t,photo:native[0],photos:native}}));if(migrated.some((t,i)=>JSON.stringify(t.photos)!==JSON.stringify(data[i].photos)||t.photo!==data[i].photo)){setData(migrated);localStorage.setItem('kitchen-ledger-data',JSON.stringify(migrated))}})()},[]);useEffect(()=>{const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape')setDrawerOpen(false)};window.addEventListener('keydown',closeOnEscape);return()=>window.removeEventListener('keydown',closeOnEscape)},[]);const save=(next:Tx[])=>{setData(next);localStorage.setItem('kitchen-ledger-data',JSON.stringify(next))}
- const income=useMemo(()=>data.filter(x=>x.type==='income').reduce((a,x)=>a+x.amount,0),[data]); const expense=useMemo(()=>data.filter(x=>x.type==='expense').reduce((a,x)=>a+x.amount,0),[data]); const personal=useMemo(()=>data.filter(x=>x.type==='expense').reduce((a,x)=>a+(x.personalAmount||0),0),[data]); const reimbursed=useMemo(()=>data.filter(x=>x.type==='expense').reduce((a,x)=>a+(x.reimbursements?.reduce((r,q)=>r+q.amount,0) ?? x.reimbursedAmount ?? (x.reimbursed ? (x.personalAmount||0) : 0)),0),[data]); const outstanding=personal-reimbursed; const ustadzBalance=income-expense+personal;
- const filtered=data.filter(x=>(mealFilter==='Semua'||x.meal===mealFilter)&&(typeFilter==='Semua'||x.type===typeFilter)&&(!query||JSON.stringify(x).toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date))
- const notify=(s:string)=>{setToast(s);setTimeout(()=>setToast(''),2500)}
- const remove=(t:Tx)=>{if(confirm('Hapus transaksi ini?')){save(data.filter(x=>x.id!==t.id));notify('Transaksi dihapus')}}
- const exportExcel=()=>{const wb=XLSX.utils.book_new();const summary=[{Metrik:'Total pemasukan',Nilai:income},{Metrik:'Total pengeluaran',Nilai:expense},{Metrik:'Saldo akhir',Nilai:income-expense},{Metrik:'Talangan pribadi',Nilai:personal},{Metrik:'Belum diganti',Nilai:outstanding},{Metrik:'Sudah diganti',Nilai:reimbursed}];const incomes=data.filter(t=>t.type==='income').map(t=>({Tanggal:t.date,Sumber:t.source||'',Nominal:t.amount,Keterangan:t.note}));const expenses=data.filter(t=>t.type==='expense');const out=expenses.map(t=>({Tanggal:t.date,Toko:t.store||'',Kategori:t.category||'',WaktuMakan:t.meal||'Umum',SumberDana:t.funding||'Ustadz',Total:t.amount,DanaUstadz:t.amount-(t.personalAmount||0),DanaPribadi:t.personalAmount||0,StatusTalangan:(t.reimbursements?.reduce((a,r)=>a+r.amount,0)??t.reimbursedAmount??0)>=(t.personalAmount||0)?'Sudah Diganti':(t.reimbursedAmount||0)>0?'Diganti Sebagian':'Belum Diganti',Keterangan:t.note}));const items=expenses.flatMap(t=>(t.items||[]).map(i=>({Tanggal:t.date,Transaksi:t.store||'',Barang:i.name,Jumlah:i.qty,Satuan:i.unit,HargaSatuan:i.price,Subtotal:itemTotal(t,i)})));const loans=expenses.filter(t=>(t.personalAmount||0)>0).map(t=>({Transaksi:t.id,Tanggal:t.date,Total:t.personalAmount||0,DanaDiganti:t.reimbursements?.reduce((a,r)=>a+r.amount,0)??t.reimbursedAmount??0,Sisa:(t.personalAmount||0)-(t.reimbursements?.reduce((a,r)=>a+r.amount,0)??t.reimbursedAmount??0),Status:(t.reimbursements?.reduce((a,r)=>a+r.amount,0)??t.reimbursedAmount??0)>=(t.personalAmount||0)?'Sudah Diganti':'Belum Diganti'}));const reps=expenses.flatMap(t=>(t.reimbursements||[]).map(r=>({...r,Transaksi:t.store||t.id})));const sheets:[any[],string][]=[[summary,'Ringkasan'],[incomes,'Pemasukan'],[out,'Pengeluaran'],[items,'Rincian Barang'],[loans,'Talangan'],[reps,'Riwayat Penggantian']];sheets.forEach(([rows,name])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),name));XLSX.writeFile(wb,`Kitchen-Ledger-${new Date().toISOString().slice(0,10)}.xlsx`);notify('Excel multi-sheet berhasil dibuat')}
- const exportPdfLegacy=async(period='Semua',customFrom='',customTo='')=>{const doc=new jsPDF();const localDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};const today=localDate();let from='',to=today;if(period==='Harian')from=to;else if(period==='Mingguan'){const d=new Date();d.setDate(d.getDate()-6);from=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}else if(period==='Bulanan')from=to.slice(0,8)+'01';else if(period==='Rentang') {from=customFrom;to=customTo}const reportData=data.filter(t=>(!from||t.date>=from)&&(!to||t.date<=to));const pIncome=reportData.filter(t=>t.type==='income').reduce((a,t)=>a+t.amount,0);const pExpense=reportData.filter(t=>t.type==='expense').reduce((a,t)=>a+t.amount,0);const pPersonal=reportData.filter(t=>t.type==='expense').reduce((a,t)=>a+(t.personalAmount||0),0);const pPaid=reportData.filter(t=>t.type==='expense').reduce((a,t)=>a+(t.reimbursements?.reduce((r,q)=>r+q.amount,0)??t.reimbursedAmount??0),0);doc.setFontSize(20);doc.text('KITCHEN LEDGER',20,20);doc.setFontSize(11);doc.text(`Laporan Keuangan · ${period}`,20,29);doc.text(`Periode: ${from||'awal'} s/d ${to||'akhir'}`,20,37);doc.text(`Pemasukan: ${rupiah(pIncome)}`,20,52);doc.text(`Pengeluaran: ${rupiah(pExpense)}`,20,60);doc.text(`Saldo akhir: ${rupiah(pIncome-pExpense)}`,20,68);doc.text(`Dana pribadi: ${rupiah(pPersonal)} · Talangan belum diganti: ${rupiah(pPersonal-pPaid)} · Sudah diganti: ${rupiah(pPaid)}`,20,76);let y=88;for(const m of meals){const group=reportData.filter(t=>t.type==='expense'&&t.meal===m);if(!group.length)continue;if(y>270){doc.addPage();y=20}doc.setFontSize(13);doc.text(m,20,y);y+=7;doc.setFontSize(9);for(const t of group){const items=(t.items||[]).map(i=>`${i.name} x${formatQuantity(i.qty)} ${unitLabel(i.unit)} ${rupiah(itemTotal(t,i))}`).join('; ');const lines=doc.splitTextToSize(`${t.date} · ${t.store||'-'} · ${t.funding||'Ustadz'} · ${rupiah(t.amount)} · ${items}`,165);doc.text(lines,25,y);y+=lines.length*5+2;if(y>270){doc.addPage();y=20}}doc.text(`Subtotal ${m}: ${rupiah(group.reduce((a,t)=>a+t.amount,0))}`,25,y);y+=10}doc.addPage();doc.setFontSize(16);doc.text('LAMPIRAN FOTO NOTA',20,20);y=32;for(const t of reportData.filter(x=>x.type==='expense')){const refs=t.photos?.length?t.photos:(t.photo?[t.photo]:[]);for(let i=0;i<refs.length;i++){if(y>245){doc.addPage();y=20}doc.setFontSize(11);doc.text(`${t.date} · ${t.store||'Belanja'} · ${t.meal||'Umum'} · Foto ${i+1}`,20,y);y+=6;try{const img=await readReceipt(refs[i]);if(!img){doc.setFontSize(9);doc.text('Foto tidak tersedia atau gagal dibaca.',20,y);y+=10;continue}const props=doc.getImageProperties(img);const maxW=170,maxH=100;const scale=Math.min(maxW/props.width,maxH/props.height);doc.addImage(img,'JPEG',20,y,props.width*scale,props.height*scale);y+=props.height*scale+12}catch{doc.setFontSize(9);doc.text('Foto tidak tersedia atau gagal dibaca.',20,y);y+=10}}}const fileName=`Kitchen-Ledger-Laporan-${today}.pdf`;try{const pdfData=doc.output('arraybuffer');if(Capacitor.isNativePlatform()){const result=await PdfSaver.savePdf({fileName,data:arrayBufferToBase64(pdfData)});notify(`PDF tersimpan di ${result.path}`)}else{doc.save(fileName);notify('PDF berhasil dibuat dan diunduh')}}catch(error){console.error('PDF export failed',error);notify('Gagal menyimpan PDF ke folder Download')}}
- const receiptExportPdf=async(period='Semua',customFrom='',customTo='')=>{
-  const localDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-  const today=localDate(); let from='',to=today
-  if(period==='Harian')from=to
-  else if(period==='Mingguan'){const d=new Date();d.setDate(d.getDate()-6);from=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-  else if(period==='Bulanan')from=to.slice(0,8)+'01'
-  else if(period==='Rentang'){from=customFrom;to=customTo}
-  const transactions=data.filter(t=>t.type==='expense'&&(!from||t.date>=from)&&(!to||t.date<=to))
-  const doc=new jsPDF({unit:'mm',format:'a4',orientation:'landscape',compress:true})
-  const W=297,left=15,right=W-15,footerY=195,mainBottom=184,dividerX=187,leftW=163,rightX=194,rightW=right-rightX
-  const money=(n:number)=>rupiah(n).replace(/\u00a0/g,' ')
-  const font=(size=8,weight='normal',color=25)=>{doc.setFont('helvetica',weight);doc.setFontSize(size);doc.setTextColor(color,color,color)}
-  const text=(value:string,x:number,y:number,size=8,weight='normal',opts?:any)=>{font(size,weight);doc.text(value,x,y,opts)}
-  const line=(x1:number,y1:number,x2:number,y2:number,weight=.25,color=190)=>{doc.setLineWidth(weight);doc.setDrawColor(color,color,color);doc.line(x1,y1,x2,y2)}
-  const fill=(x:number,y:number,w:number,h:number,color=246)=>{doc.setFillColor(color,color,color);doc.rect(x,y,w,h,'F')}
-  const wrap=(value:string,width:number,size=8)=>{font(size);return doc.splitTextToSize(value,width) as string[]}
-  const pageHeader=()=>{text('KITCHEN LEDGER',left,15,15,'bold');text('NOTA PENGELUARAN DAPUR',left,21,8.5,'normal');line(left,27,right,27,.45,25)}
-  const footer=()=>{line(left,footerY-6,right,footerY-6,.25,190);text('Dicatat menggunakan Kitchen Ledger',left,footerY,7.5);text(`Periode: ${from||'awal'} s/d ${to||'akhir'}`,right,footerY,7.5,'normal',{align:'right'});text(`Halaman ${doc.getCurrentPageInfo().pageNumber} / ${doc.getNumberOfPages()}`,right,footerY+4,7.5,'normal',{align:'right'});if(doc.getCurrentPageInfo().pageNumber===doc.getNumberOfPages())text('By DemonzDev',W/2,footerY+4,8,'bold',{align:'center'})}
-  const newPage=()=>{doc.addPage();pageHeader()}
-  const ensure=(height:number)=>{if(y+height>mainBottom){newPage();y=35;return true}return false}
-  let y=35
-  pageHeader()
-  for(const tx of transactions){
-    if(y!==35){newPage();y=35}
-    const items=tx.items||[]; const subtotal=items.reduce((sum,item)=>sum+itemTotal(tx,item),0); const extra=Number(tx.extra||0); const total=subtotal+extra
-    const refs=tx.photos?.length?tx.photos:(tx.photo?[tx.photo]:[])
-    text('INFORMASI TRANSAKSI',left,y,8,'bold'); y+=5
-    const info=[['Tanggal',tx.date],['Kategori',tx.category||'-'],['Waktu Makan',tx.meal||'Umum'],['Sumber Dana',tx.funding||'Ustadz'],['Transaksi',tx.store||'Belanja Dapur'],['Catatan',tx.note||'-']]
-    const infoW=(right-left)/3
-    info.forEach(([label,value],i)=>{const x=left+(i%3)*infoW;const yy=y+Math.floor(i/3)*9;text(label,x,yy,6.5,'bold',undefined);text(value,x,yy+4,8,'normal',undefined)})
-    y+=22; line(left,y,right,y,.35,120); y+=8
-    const startY=y
-    // Main content deliberately starts below the full-width information grid.
-    text('RINCIAN BARANG',left,y,8,'bold');
-    if(refs.length){text('LAMPIRAN FOTO NOTA',rightX,y,8,'bold')}
-    y+=5
-    // Left column item table
-    const cols=[left,left+13,left+98,left+124,right-42,right];
-    fill(left,y, leftW,8,35); font(7.5,'bold',255); doc.text('No.',cols[0]+3,y+5);doc.text('Nama Barang',cols[1]+2,y+5);doc.text('Jumlah',cols[2]+2,y+5);doc.text('Satuan',cols[3]+2,y+5);doc.text('Total Harga',cols[5]-2,y+5,{align:'right'}); y+=8
-    for(let index=0;index<items.length;index++){
-      const item=items[index]; const lines=wrap(item.name||'-',cols[2]-cols[1]-4,7.5); const rowH=Math.max(8,lines.length*3.8+4)
-      if(ensure(rowH)){text('RINCIAN BARANG (LANJUTAN)',left,y,8,'bold');y+=5;fill(left,y,leftW,8,35);font(7.5,'bold',255);doc.text('No.',cols[0]+3,y+5);doc.text('Nama Barang',cols[1]+2,y+5);doc.text('Jumlah',cols[2]+2,y+5);doc.text('Satuan',cols[3]+2,y+5);doc.text('Total Harga',cols[5]-2,y+5,{align:'right'});y+=8}
-      font(7.5);doc.text(String(index+1),cols[0]+3,y+4);doc.text(lines,cols[1]+2,y+3);doc.text(formatQuantity(item.qty),cols[2]+2,y+4);doc.text(unitLabel(item.unit),cols[3]+2,y+4);doc.text(money(itemTotal(tx,item)),cols[5]-2,y+4,{align:'right'});y+=rowH;line(left,y-2,left+leftW,y-2,.16,205)
-    }
-    if(!items.length){text('Tidak ada rincian barang.',left+3,y+5,7.5);y+=10}
-    ensure(31); y+=2; line(left,y,left+leftW,y,.35,120); y+=6
-    text('RINGKASAN KEUANGAN',left,y,8,'bold'); y+=6
-    text('Subtotal barang',left,y,8);doc.text(money(subtotal),left+leftW,y,{align:'right'});y+=5
-    if(extra>0){text('Biaya tambahan',left,y,8);doc.text(money(extra),left+leftW,y,{align:'right'});y+=5}
-    line(left,y,left+leftW,y,.45,60);y+=7;fill(left,y-6,leftW,11,242);text('TOTAL PENGELUARAN',left+4,y+1,9,'bold');doc.text(money(total),left+leftW-4,y+1,{align:'right'});y+=11
-    text('DANA',left,y,8,'bold');y+=5;text('Dana dari Ustadz',left,y,7.5);doc.text(money(Math.max(0,total-(tx.personalAmount||0))),left+leftW,y,{align:'right'});y+=4.5;text('Dana pribadi/talangan',left,y,7.5);doc.text(money(tx.personalAmount||0),left+leftW,y,{align:'right'})
-    // Photos are kept in one right-column section and always preserve aspect ratio.
-    if(refs.length){
-      let py=startY+5
-      for(let i=0;i<refs.length;i++){
-        const img=await normalizeReceiptImage(await readReceipt(refs[i])); if(!img){text(`Foto ${i+1}: tidak tersedia`,rightX,py,7.5);py+=6;continue}
-        try{const props=doc.getImageProperties(img);const scale=Math.min(rightW/props.width,Math.min(112,mainBottom-(startY+5))/props.height);const w=props.width*scale,h=props.height*scale;fill(rightX,py,rightW,Math.min(h+8,120),248);doc.addImage(img,img.startsWith('data:image/png')?'PNG':'JPEG',rightX+(rightW-w)/2,py+4,w,h);py+=h+10}catch{text(`Foto ${i+1}: gagal dibaca`,rightX,py,7.5);py+=6}
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setCmdOpen(false);
       }
-    }
-    line(dividerX,startY-5,dividerX,Math.min(mainBottom,y+2),.25,205)
-    y=Math.max(y,startY+8);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  if (!ready) {
+    return (
+      <div className="modal-backdrop">
+        <div className="glass-panel card-pad">Memuat Kitchen Ledger...</div>
+      </div>
+    );
   }
-  if(!transactions.length){text('INFORMASI TRANSAKSI',left,y,8,'bold');y+=8;text('Tidak ada transaksi pengeluaran pada periode ini.',left,y,9);footer()}
-  if(transactions.length){for(let page=1;page<=doc.getNumberOfPages();page++){doc.setPage(page);footer()}}
-  const fileName=`Kitchen-Ledger-Laporan-${today}.pdf`
-  try{const pdfData=doc.output('arraybuffer');if(Capacitor.isNativePlatform()){const result=await PdfSaver.savePdf({fileName,data:arrayBufferToBase64(pdfData)});notify(`PDF tersimpan di ${result.path}`)}else{doc.save(fileName);notify('PDF berhasil dibuat dan diunduh')}}catch(error){console.error('PDF export failed',error);notify('Gagal menyimpan PDF ke folder Download')}
- }
- void exportPdfLegacy
- const backup=async()=>{const zip=new JSZip();let photoCount=0;const transactions=await Promise.all(data.map(async t=>{const refs=t.photos?.length?t.photos:(t.photo?[t.photo]:[]);if(!refs.length)return t;const files:string[]=[];for(let i=0;i<refs.length;i++){const resolved=await readReceipt(refs[i]);const match=resolved.match(/^data:(.*?);base64,(.*)$/);if(match){const file=`photos/${t.id}-${i}.${imageExtension(resolved)}`;zip.file(file,match[2],{base64:true});files.push(file);photoCount++}}return files.length?{...t,photo:files[0],photos:files}:t}));zip.file('manifest.json',JSON.stringify({format:'kitchen-ledger-backup',schemaVersion:SCHEMA_VERSION,exportedAt:new Date().toISOString(),transactionCount:data.length,photoCount}));zip.file('transactions.json',JSON.stringify(transactions));const blob=await zip.generateAsync({type:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='kitchen-ledger-backup.zip';a.click();notify('Backup paket berhasil dibuat')}
- const restore=async(e:React.ChangeEvent<HTMLInputElement>)=>{const f=e.target.files?.[0];if(!f)return;try{let rows:Tx[];if(f.name.endsWith('.zip')){const zip=await JSZip.loadAsync(f);const mf=zip.file('manifest.json');const tf=zip.file('transactions.json');if(!mf||!tf)throw Error();const manifest=JSON.parse(await mf.async('text'));if(manifest.format!=='kitchen-ledger-backup')throw Error();const raw=JSON.parse(await tf.async('text'));rows=await Promise.all(raw.map(async(t:Tx)=>{const refs=t.photos?.length?t.photos:(t.photo?[t.photo]:[]);const restored:string[]=[];for(const ref of refs){const file=zip.file(ref);if(!file)throw Error();const b64=await file.async('base64');restored.push(await persistReceipt(`data:${imageMime(ref)};base64,${b64}`,t.id,restored.length))}return restored.length?{...t,photo:restored[0],photos:restored}:t}))}else{const j=JSON.parse(await f.text());rows=j.transactions;if(!Array.isArray(rows))throw Error()}if(!confirm('Restore akan mengganti data saat ini. Lanjutkan?'))return;localStorage.setItem('kitchen-ledger-pre-restore',localStorage.getItem('kitchen-ledger-data')||'[]');save(rows);notify('Backup berhasil dipulihkan')}catch{notify('File backup tidak valid atau rusak')}}
-return <div className="app"><aside className={drawerOpen?'drawer-open':''}><div className="brand"><div className="brandmark">K</div><div><b>KITCHEN</b><span>LEDGER</span></div></div><nav>{[['Dashboard',Home],['Transaksi',List],['Pemasukan',Landmark],['Tambah Belanja',Plus],['Talangan',Landmark],['Laporan',BarChart3],['Backup & Restore',Download],['Pengaturan',Settings]].map(([name,Icon])=><button className={page===name?'active':''} onClick={()=>{if(name==='Tambah Belanja'){setModal('expense')}else{setPage(name as string)};setDrawerOpen(false)}} key={name as string}><Icon size={18}/>{name as string}</button>)}</nav><div className="offline"><span/>Mode Offline<br/><small>Data tersimpan di perangkat</small></div><div className="profile"><div className="avatar">D</div><span><b>DEMONZDEV</b><small>Pengelola Dapur</small></span></div></aside>{drawerOpen&&<div className="drawer-overlay" onClick={()=>setDrawerOpen(false)} aria-hidden="true"/>}<main className={`app-main page-${page.toLowerCase()}`}><header><div className="header-leading"><button className="menu-toggle" aria-label="Buka menu navigasi" aria-expanded={drawerOpen} onClick={()=>setDrawerOpen(open=>!open)}><EllipsisVertical size={21}/></button>{page!=='Dashboard'&&<button className="back-button" onClick={()=>setPage('Dashboard')} aria-label="Kembali ke Dashboard"><ArrowLeft size={17}/><span>Dashboard</span></button>}<div><p className="eyebrow">{page==='Dashboard'?'RINGKASAN HARI INI':'MANAJEMEN KEUANGAN'}</p><h1>{page==='Dashboard'?'Dashboard':page}</h1></div></div><div className="header-actions"><button className="iconbtn"><Bell size={19}/></button><button className="primary" onClick={()=>setModal('expense')}><Plus size={18}/> Tambah Belanja</button></div></header>{page==='Dashboard'&&<Dashboard income={income} expense={expense} personal={personal} outstanding={outstanding} reimbursed={reimbursed} ustadzBalance={ustadzBalance} data={data} onAdd={()=>setModal('income')} onExpense={()=>setModal('expense')} onHistory={()=>setPage('Transaksi')} />}{page==='Pemasukan'&&<section className="page-content transaction-content income-content"><div className="section-head"><div><p className="eyebrow">DANA MASUK</p><h2>Pemasukan</h2></div><button className="primary" onClick={()=>setModal('income')}><Plus size={16}/> Tambah pemasukan</button></div><TransactionTable data={data.filter(t=>t.type==='income').sort((a,b)=>b.date.localeCompare(a.date))} onDetail={setDetail} onEdit={t=>{setEditing(t);setModal('income')}} onDelete={remove}/></section>}{page==='Transaksi'&&<section className="page-content transaction-content"><div className="toolbar"><div className="search"><Search size={17}/><input placeholder="Cari toko, catatan, atau barang..." value={query} onChange={e=>setQuery(e.target.value)}/></div><label className="filter-select"><Filter size={15}/><select aria-label="Filter jenis transaksi" value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="Semua">Semua jenis</option><option value="income">Pemasukan</option><option value="expense">Pengeluaran</option></select></label><select aria-label="Filter waktu makan" value={mealFilter} onChange={e=>setMealFilter(e.target.value)}><option>Semua</option>{meals.map(m=><option key={m}>{m}</option>)}</select></div><TransactionTable data={filtered} onDetail={setDetail} onEdit={t=>{setEditing(t);if(t.type!=='reimbursement')setModal(t.type)}} onDelete={remove}/></section>}{page==='Laporan'&&<section className="page-content report-content"><Reports data={data} income={income} expense={expense} personal={personal} outstanding={outstanding} reimbursed={reimbursed} pdf={receiptExportPdf} excel={exportExcel}/></section>} {page==='Talangan'&&<Loans data={data} onEdit={t=>{setEditing(t);setModal('expense')}} onDetail={setDetail}/>} {page==='Backup & Restore'&&<SettingsPage backup={backup} restore={()=>fileRef.current?.click()}/>} {page==='Pengaturan'&&<SettingsPage backup={backup} restore={()=>fileRef.current?.click()}/>}<input hidden ref={fileRef} type="file" accept=".json,.zip" onChange={restore}/></main>{detail&&<DetailModal transaction={detail} usedRefs={data.flatMap(x=>x.photos?.length?x.photos:(x.photo?[x.photo]:[]))} close={()=>setDetail(null)} update={(next)=>{save(data.map(x=>x.id===next.id?next:x));setDetail(next);notify('Foto transaksi diperbarui')}}/>}{toast&&<div className="toast">{toast}</div>}{modal&&<FormModal type={modal} edit={editing} close={()=>{setModal(null);setEditing(null)}} save={(t)=>{save(editing?data.map(x=>x.id===t.id?t:x):[t,...data]);setModal(null);setEditing(null);notify('Transaksi berhasil disimpan')}}/>}</div>}
-function Dashboard({income,expense,personal,outstanding,reimbursed,ustadzBalance,data,onAdd,onExpense,onHistory}:{income:number;expense:number;personal:number;outstanding:number;reimbursed:number;ustadzBalance:number;data:Tx[];onAdd:()=>void;onExpense:()=>void;onHistory:()=>void}){const today=new Date().toISOString().slice(0,10);return <><div className="balance-card"><div><span>Saldo saat ini</span><strong>{rupiah(income-expense)}</strong><small><span className={income-expense<0?'red':''}>{income-expense<0?'Saldo negatif':'Saldo aman'}</span> · Terakhir diperbarui hari ini</small></div><Wallet size={37}/></div><div className="stats"><Stat label="Total Uang Masuk" value={income} icon={<Landmark/>} tone="green"/><Stat label="Total Pengeluaran" value={expense} icon={<BarChart3/>} tone="purple"/><Stat label="Pengeluaran Hari Ini" value={data.filter(x=>x.date===today&&x.type==='expense').reduce((a,x)=>a+x.amount,0)} icon={<BarChart3/>} tone="orange"/><Stat label="Sisa uang ustadz" value={ustadzBalance} icon={<Wallet/>} tone="blue"/><Stat label="Talangan pribadi" value={personal} icon={<Landmark/>} tone="orange"/><Stat label="Belum diganti" value={outstanding} icon={<BarChart3/>} tone="purple"/><Stat label="Sudah diganti" value={reimbursed} icon={<List/>} tone="green"/></div><div className="section-head"><div><p className="eyebrow">AKSI CEPAT</p><h2>Mulai pencatatan</h2></div></div><div className="quick"><button onClick={onAdd}><div className="qicon greenbg"><Plus/></div><span><b>Tambah Uang Masuk</b><small>Catat dana dari ustadz</small></span><ChevronRight/></button><button onClick={onExpense}><div className="qicon purplebg"><FileText/></div><span><b>Tambah Belanja</b><small>Catat kebutuhan dapur</small></span><ChevronRight/></button><button onClick={onHistory}><div className="qicon bluebg"><List/></div><span><b>Lihat Riwayat</b><small>Telusuri semua transaksi</small></span><ChevronRight/></button></div><div className="section-head"><div><p className="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div><button className="link" onClick={onHistory}>Lihat semua <ChevronRight size={15}/></button></div><TransactionTable data={data.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4)}/></>}
-function Stat({label,value,icon,tone,plain}:{label:string;value:number;icon:React.ReactNode;tone:string;plain?:boolean}){return <div className="stat"><div className={`stat-icon ${tone}`}>{icon}</div><div><span>{label}</span><b>{plain?value:rupiah(value)}</b></div></div>}
-function TransactionTable({data,onDetail,onEdit,onDelete}:{data:Tx[];onDetail?:(t:Tx)=>void;onEdit?:(t:Tx)=>void;onDelete?:(t:Tx)=>void}){return <div className="table-card"><table><thead><tr><th>TRANSAKSI</th><th>WAKTU MAKAN</th><th>TANGGAL</th><th>KATEGORI</th><th>NOMINAL</th><th/></tr></thead><tbody>{data.map(t=><tr key={t.id}><td><div className="trans"><div className={`trans-icon ${t.type}`}>{t.type==='income'?<Landmark size={17}/>:<FileText size={17}/>}</div><span><b className={onDetail?'clickable':''} onClick={()=>onDetail?.(t)}>{t.type==='income'?(t.source||'Uang Masuk'):(t.store||'Belanja Dapur')}</b><small>{t.note||t.items?.map(i=>`${i.name} · ${formatQuantity(i.qty)} ${unitLabel(i.unit)}`).join(', ')}</small></span></div></td><td>{t.type==='expense'?<span className={`meal ${t.meal?.replace(' ','').toLowerCase()}`}>{t.meal||'Umum'}</span>:'—'}</td><td>{new Date(t.date+'T00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</td><td>{t.category||'Dana masuk'}</td><td className={t.type==='income'?'amount green':'amount'}>{t.type==='income'?'+':'-'} {rupiah(t.amount)}</td><td className="actions">{onEdit&&<button onClick={()=>onEdit(t)}>Edit</button>}{onDelete&&<button onClick={()=>onDelete(t)}><Trash2 size={15}/></button>}</td></tr>)}</tbody></table><div className="transaction-cards">{data.map(t=><article className="transaction-card" key={`card-${t.id}`}><div className={`trans-icon ${t.type}`}>{t.type==='income'?<Landmark size={17}/>:<FileText size={17}/>}</div><div className="transaction-card-body"><div className="transaction-card-top"><b onClick={()=>onDetail?.(t)} className={onDetail?'clickable':''}>{t.type==='income'?(t.source||'Uang Masuk'):(t.store||'Belanja Dapur')}</b><strong className={t.type==='income'?'amount green':'amount'}>{t.type==='income'?'+':'-'} {rupiah(t.amount)}</strong></div><p>{t.note||t.category||'Tanpa keterangan'}</p><div className="transaction-meta"><span>{new Date(t.date+'T00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</span>{t.type==='expense'&&<span className="meal">{t.meal||'Umum'}</span>}{t.type==='expense'&&<span className={`funding ${(t.funding||'Ustadz').toLowerCase()}`}>{t.funding||'Ustadz'}</span>}</div>{onEdit&&<div className="card-actions"><button onClick={()=>onEdit(t)}>Edit</button><button aria-label="Hapus transaksi" onClick={()=>onDelete?.(t)}><Trash2 size={15}/></button></div>}</div></article>)}</div>{!data.length&&<div className="empty">Belum ada transaksi pada filter ini.</div>}</div>}
-function DetailModal({transaction,usedRefs,close,update}:{transaction:Tx;usedRefs:string[];close:()=>void;update:(t:Tx)=>void}){const refs=transaction.photos?.length?transaction.photos:(transaction.photo?[transaction.photo]:[]);const [views,setViews]=useState<{ref:string;url:string}[]>([]);const [large,setLarge]=useState('');useEffect(()=>{let alive=true;(async()=>{const v=await Promise.all(refs.map(async ref=>({ref,url:await readReceipt(ref)})));if(alive)setViews(v.filter(x=>x.url))})();return()=>{alive=false}},[transaction.id,transaction.photo,transaction.photos?.join('|')]);const removePhoto=async(ref:string)=>{if(ref.startsWith('native:')&&usedRefs.filter(x=>x===ref).length<=1){try{await Filesystem.deleteFile({path:ref.slice(7),directory:Directory.Data})}catch{}}const next=refs.filter(x=>x!==ref);update({...transaction,photo:next[0],photos:next.length?next:undefined})};return <div className="modal-bg"><div className="modal detail-modal"><button className="close" onClick={close}><X/></button><p className="eyebrow">DETAIL TRANSAKSI</p><h2>{transaction.store||transaction.source||'Transaksi'}</h2><p className="muted">{transaction.date} · {rupiah(transaction.amount)}{transaction.funding?` · Dana ${transaction.funding}`:''}</p>{transaction.reimbursements?.length?<div className="reimbursement-history modal-history"><b>Riwayat penggantian</b>{transaction.reimbursements.map(r=><div key={r.id}><span>{r.date}{r.note?` · ${r.note}`:''}</span><strong>{rupiah(r.amount)}</strong></div>)}</div>:null}{transaction.items?.length&&<div className="detail-items">{transaction.items.map((item,i)=><div key={`${item.name}-${i}`}><span>{item.name}</span><b>{formatQuantity(item.qty)} {unitLabel(item.unit)} · {rupiah(itemTotal(transaction,item))}</b></div>)}</div>}{views.length?<div className="detail-gallery">{views.map((v,i)=><div className="detail-photo" key={v.ref}><img src={v.url} alt={`Nota ${i+1}`} onClick={()=>setLarge(v.url)}/><button onClick={()=>removePhoto(v.ref)}><Trash2 size={14}/></button></div>)}</div>:<div className="empty">Tidak ada foto nota.</div>}<button className="outline" onClick={close}>Tutup</button>{large&&<div className="lightbox" onClick={()=>setLarge('')}><img src={large} alt="Nota diperbesar"/></div>}</div></div>}
-function FormModal({type,edit,close,save}:{type:'income'|'expense';edit:Tx|null;close:()=>void;save:(t:Tx)=>void}){const [date,setDate]=useState(edit?.date||new Date().toISOString().slice(0,10));const [store,setStore]=useState(edit?.store||'');const [source,setSource]=useState(edit?.source||'');const [note,setNote]=useState(edit?.note||'');const [amount,setAmount]=useState(edit?.type==='income'?String(edit.amount):'');const [meal,setMeal]=useState<Meal>(edit?.meal||'Umum');const [category,setCategory]=useState(edit?.category||'');const [extra,setExtra]=useState(edit?.extra||0);const [photos,setPhotos]=useState<string[]>(edit?.photos||(edit?.photo?[edit.photo]:[]));const [photoPreviews,setPhotoPreviews]=useState<string[]>([]);const cameraRef=useRef<HTMLInputElement>(null);const galleryRef=useRef<HTMLInputElement>(null);useEffect(()=>{let alive=true;(async()=>{const previews=await Promise.all(photos.map(readReceipt));if(alive)setPhotoPreviews(previews.filter(Boolean))})();return()=>{alive=false}},[photos.join('|')]);const addPhotoFiles=(files:FileList|null)=>{Array.from(files||[]).forEach(file=>{const reader=new FileReader();reader.onload=()=>{const value=reader.result as string;setPhotos(current=>[...current,value])};reader.readAsDataURL(file)})};const removeDraftPhoto=(index:number)=>{setPhotos(current=>current.filter((_,i)=>i!==index))};const [funding,setFunding]=useState<Funding>(edit?.funding||'Ustadz');const [personalAmount,setPersonalAmount]=useState(edit?.personalAmount||0);const [reimbursed,setReimbursed]=useState(edit?.reimbursed||false);const [reimbursedAmount,setReimbursedAmount]=useState(0);const previousReimbursed=edit?.reimbursements?.reduce((a,r)=>a+r.amount,0)??edit?.reimbursedAmount??(edit?.reimbursed?edit.personalAmount||0:0);const [reimbursementDate,setReimbursementDate]=useState(edit?.reimbursementDate||'');const [items,setItems]=useState<Item[]>(edit?.items||[{name:'',qty:1,unit:'pcs',price:0}]);const [qtyText,setQtyText]=useState<string[]>(()=>(edit?.items||[{name:'',qty:1,unit:'pcs',price:0}]).map(i=>formatQuantity(i.qty)));const [saving,setSaving]=useState(false);const total=items.reduce((a,i)=>a+i.price,0)+parseRupiah(extra);const submit=async(e:React.FormEvent)=>{e.preventDefault();if(type==='expense'&&(!items.every(i=>i.name.trim()&&Number.isFinite(i.qty)&&i.qty>0&&Number.isFinite(i.price)&&i.price>=0)||!Number.isFinite(total)||total<=0||personalAmount<0||personalAmount>total||(funding==='Ustadz'&&personalAmount!==0)||(funding==='Pribadi'&&personalAmount!==total)||(funding==='Gabungan'&&(personalAmount===0||personalAmount===total))||reimbursedAmount<0||reimbursedAmount>personalAmount-previousReimbursed)){alert('Periksa sumber dana, nominal talangan, item, dan penggantian.');return}setSaving(true);const txId=edit?.id||id();const storedPhotos=type==='expense'?await Promise.all(photos.map((p,i)=>persistReceipt(p,txId,i))):[];const storedPhoto=storedPhotos[0]||undefined;const t:Tx={id:txId,type,date,amount:type==='income'?parseRupiah(amount):total,note,source: type==='income'?source:undefined,store:type==='expense'?store:undefined,meal:type==='expense'?meal:undefined,category:type==='expense'?category:undefined,extra:parseRupiah(extra),items:type==='expense'?items:undefined,pricing:type==='expense'?'total':undefined,photo:storedPhoto,photos:type==='expense'?storedPhotos:undefined,funding:type==='expense'?funding:undefined,personalAmount:type==='expense'?parseRupiah(personalAmount):undefined,reimbursed:type==='expense'?reimbursed:undefined,reimbursedAmount:type==='expense'?(previousReimbursed+Number(reimbursedAmount)):undefined,reimbursementDate:type==='expense'?reimbursementDate:undefined,reimbursements:type==='expense'?[...(edit?.reimbursements||[]),...(Number(reimbursedAmount)>0?[{id:id(),transactionId:edit?.id||id(),date:reimbursementDate||date,amount:Number(reimbursedAmount),note:'Penggantian talangan'}]:[])]:undefined};if(!t.amount||!date)return;save(t)};return <div className="modal-bg"><form className="modal" onSubmit={submit}><button type="button" className="close" onClick={close}><X/></button><p className="eyebrow">PENCATATAN BARU</p><h2>{type==='income'?'Tambah Uang Masuk':'Tambah Belanja'}</h2><section className="form-section"><p className="form-section-title">Informasi dasar</p><div className="formgrid"><label>Tanggal<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>{type==='income'?<><label>Nominal (Rp)<input autoFocus type="text" inputMode="numeric" value={formatNominalInput(amount)} onChange={e=>setAmount(String(parseRupiah(e.target.value)))} placeholder="Rp 0"/></label><label>Sumber dana<input value={source} onChange={e=>setSource(e.target.value)} placeholder="Nama pemberi dana"/></label></>:<><label>Nama toko<input value={store} onChange={e=>setStore(e.target.value)} placeholder="Contoh: Pasar Wage"/></label><label>Waktu makan<select value={meal} onChange={e=>setMeal(e.target.value as Meal)}>{meals.map(m=><option key={m}>{m}</option>)}</select></label><label>Kategori pengeluaran<input value={category} onChange={e=>setCategory(e.target.value)} placeholder="Contoh: Sayur"/></label></>}</div></section>{type==='expense'&&<section className="form-section"><div className="items-head"><b>Daftar barang</b><button type="button" className="link" onClick={()=>setItems([...items,{name:'',qty:1,unit:'pcs',price:0}])}><Plus size={15}/> Tambah item</button></div>{items.map((i,n)=><div className="itemrow" key={n}><input placeholder="Nama barang" value={i.name} onChange={e=>{const a=[...items];a[n].name=e.target.value;setItems(a)}}/><input type="text" inputMode="decimal" placeholder="Qty / pecahan" value={qtyText[n] ?? String(i.qty)} onChange={e=>{const value=e.target.value;const a=[...items];a[n].qty=parseQuantity(value);setItems(a);setQtyText(q=>{const next=[...q];next[n]=value;return next})}}/><select aria-label="Satuan barang" value={i.unit} onChange={e=>{const a=[...items];a[n].unit=e.target.value;setItems(a)}}>{!['pcs','kg','gram','liter','pack'].includes(i.unit)&&<option value={i.unit}>{unitLabel(i.unit)}</option>}<option value="pcs">Pcs</option><option value="kg">Kg</option><option value="gram">Gram</option><option value="liter">Liter</option><option value="pack">Pack</option></select><input type="text" inputMode="numeric" placeholder="Total Harga" value={formatNominalInput(i.price)} onChange={e=>{const a=[...items];a[n].price=parseRupiah(e.target.value);setItems(a)}}/>{items.length>1&&<button type="button" onClick={()=>{setItems(items.filter((_,x)=>x!==n));setQtyText(q=>q.filter((_,x)=>x!==n))}}><Trash2 size={15}/></button>}</div>)}<label>Biaya tambahan<input type="text" inputMode="numeric" value={formatNominalInput(extra)} onChange={e=>setExtra(parseRupiah(e.target.value))} placeholder="Rp 0"/></label><div className="totalbox"><span>Total transaksi</span><b>{rupiah(total)}</b></div></section>}{type==='expense'&&<section className="form-section payment-section"><p className="form-section-title">Pembayaran</p><label>Sumber dana<select value={funding} onChange={e=>{const next=e.target.value as Funding;setFunding(next);if(next==='Ustadz')setPersonalAmount(0);if(next==='Pribadi')setPersonalAmount(total)}}><option>Ustadz</option><option>Pribadi</option><option>Gabungan</option></select></label>{funding!=='Ustadz'&&<div className="personal-section"><p className="form-section-title">Talangan / uang pribadi</p><label>Nominal uang pribadi<input type="text" inputMode="numeric" value={formatNominalInput(personalAmount)} onChange={e=>setPersonalAmount(parseRupiah(e.target.value))} placeholder="Rp 0"/></label><label>Penggantian baru<input type="text" inputMode="numeric" value={formatNominalInput(reimbursedAmount)} max={Math.max(0,personalAmount-previousReimbursed)} onChange={e=>{const value=parseRupiah(e.target.value);setReimbursedAmount(value);setReimbursed(previousReimbursed+value>0)}} placeholder={`Sisa ${rupiah(Math.max(0,personalAmount-previousReimbursed))}`}/></label><small className="formhint">Sudah diganti: {rupiah(previousReimbursed)}</small>{reimbursed&&<label>Tanggal penggantian<input type="date" value={reimbursementDate} onChange={e=>setReimbursementDate(e.target.value)}/></label>}</div>}</section>}<div className="photo-picker"><span className="photo-label">Foto nota</span><div className="photo-sources"><button type="button" className="outline" onClick={()=>cameraRef.current?.click()}><Camera size={15}/> Kamera</button><button type="button" className="outline" onClick={()=>galleryRef.current?.click()}><ImageIcon size={15}/> Galeri</button></div><input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={e=>{addPhotoFiles(e.target.files);e.currentTarget.value=''}}/><input ref={galleryRef} hidden type="file" accept="image/*" multiple onChange={e=>{addPhotoFiles(e.target.files);e.currentTarget.value=''}}/><div className="receipt-gallery">{photoPreviews.map((preview,index)=><div className="receipt-thumb" key={`${photos[index]||index}`}><img src={preview} alt={`Pratinjau nota ${index+1}`}/><button type="button" aria-label={`Hapus foto ${index+1}`} onClick={()=>removeDraftPhoto(index)}><X size={12}/></button></div>)}</div><small className="formhint">Pilih satu atau beberapa gambar dari kamera atau galeri.</small></div><label>Catatan<textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Catatan tambahan..."/></label><div className="modal-actions"><button type="button" className="outline" onClick={close}>Batal</button><button className="primary" type="submit" disabled={saving}>{saving?'Menyimpan…':'Simpan transaksi'}</button></div></form></div>}
-function Reports({data,income,expense,personal,outstanding,reimbursed,pdf,excel}:{data:Tx[];income:number;expense:number;personal:number;outstanding:number;reimbursed:number;pdf:(period:string,from?:string,to?:string)=>void;excel:()=>void}){const [period,setPeriod]=useState('Semua');const [from,setFrom]=useState('');const [to,setTo]=useState('');return <><div className="report-hero"><div><p className="eyebrow">LAPORAN KEUANGAN</p><h2>Ringkasan pengeluaran</h2><p>Kelompok waktu makan · Semua transaksi tersimpan offline</p></div><div className="reportbuttons"><button className="outline" onClick={excel}><FileSpreadsheet size={16}/> Excel</button><select className="period-select" value={period} onChange={e=>setPeriod(e.target.value)}><option>Semua</option><option>Harian</option><option>Mingguan</option><option>Bulanan</option><option>Rentang</option></select>{period==='Rentang'&&<><input className="period-date" type="date" value={from} onChange={e=>setFrom(e.target.value)}/><input className="period-date" type="date" value={to} onChange={e=>setTo(e.target.value)}/></>}<button className="primary" onClick={()=>pdf(period,from,to)}><Download size={16}/> Export PDF</button></div></div><div className="report-summary"><Stat label="Saldo awal" value={0} icon={<Wallet/>} tone="blue"/><Stat label="Total uang masuk" value={income} icon={<Landmark/>} tone="green"/><Stat label="Total pengeluaran" value={expense} icon={<BarChart3/>} tone="purple"/><Stat label="Saldo akhir" value={income-expense} icon={<Wallet/>} tone="orange"/><Stat label="Uang pribadi" value={personal} icon={<Landmark/>} tone="purple"/><Stat label="Belum diganti" value={outstanding} icon={<BarChart3/>} tone="orange"/><Stat label="Sudah diganti" value={reimbursed} icon={<List/>} tone="green"/></div><div className="meal-report">{meals.map(m=>{const xs=data.filter(t=>t.type==='expense'&&t.meal===m);return <div className="meal-card" key={m}><span className="meal-dot"/><div><b>{m}</b><small>{xs.length} transaksi</small></div><strong>{rupiah(xs.reduce((a,x)=>a+x.amount,0))}</strong></div>})}</div><div className="total-report"><span>Total keseluruhan pengeluaran</span><b>{rupiah(expense)}</b></div></>}
-function Loans({data,onEdit,onDetail}:{data:Tx[];onEdit:(t:Tx)=>void;onDetail:(t:Tx)=>void}){const loans=data.filter(t=>t.type==='expense'&&(t.personalAmount||0)>0);const total=loans.reduce((a,t)=>a+(t.personalAmount||0),0);const paid=loans.reduce((a,t)=>a+(t.reimbursements?.reduce((r,q)=>r+q.amount,0)??t.reimbursedAmount??0),0);return <div className="settings-page"><p className="eyebrow">MANAJEMEN TALANGAN</p><h2>Talangan pribadi</h2><div className="report-summary"><Stat label="Total talangan" value={total} icon={<Landmark/>} tone="purple"/><Stat label="Belum diganti" value={total-paid} icon={<BarChart3/>} tone="orange"/><Stat label="Sudah diganti" value={paid} icon={<Wallet/>} tone="green"/></div><div className="table-card"><table><thead><tr><th>TRANSAKSI</th><th>TANGGAL</th><th>TALANGAN</th><th>DIGANTI</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>{loans.map(t=>{const p=t.reimbursements?.reduce((r,q)=>r+q.amount,0)??t.reimbursedAmount??0;return <tr key={t.id}><td>{t.store||'Belanja dapur'}</td><td>{t.date}</td><td>{rupiah(t.personalAmount||0)}</td><td>{rupiah(p)}</td><td><span className="meal">{p>=(t.personalAmount||0)?'Sudah Diganti':p>0?'Diganti Sebagian':'Belum Diganti'}</span></td><td className="actions"><button onClick={()=>onDetail(t)}>Detail</button><button onClick={()=>onEdit(t)}>Tambah penggantian</button></td></tr>})}</tbody></table><div className="loan-cards">{loans.map(t=>{const p=t.reimbursements?.reduce((r,q)=>r+q.amount,0)??t.reimbursedAmount??0;return <article key={`loan-${t.id}`}><div><b>{t.store||'Belanja dapur'}</b><small>{t.date} · {t.funding||'Pribadi'}</small></div><strong>{rupiah(Math.max(0,(t.personalAmount||0)-p))}</strong><p>Talangan {rupiah(t.personalAmount||0)} · Diganti {rupiah(p)}</p><div><span className="meal">{p>=(t.personalAmount||0)?'Sudah Diganti':p>0?'Diganti Sebagian':'Belum Diganti'}</span><button className="link" onClick={()=>onEdit(t)}>Tambah penggantian</button></div>{t.reimbursements?.length?<ul className="reimbursement-history">{t.reimbursements.map(r=><li key={r.id}>{r.date} <b>{rupiah(r.amount)}</b></li>)}</ul>:null}</article>})}</div>{!loans.length&&<div className="empty">Belum ada talangan pribadi.</div>}</div><p className="muted">Penggantian dapat dicatat bertahap. Buka detail untuk melihat nota dan riwayat lengkap.</p></div>}
-function SettingsPage({backup,restore}:{backup:()=>void;restore:()=>void}){return <div className="settings-page"><h2>Pengaturan & Backup</h2><p className="muted">Data Kitchen Ledger tersimpan privat di perangkat dan dapat digunakan tanpa internet.</p><div className="setting-card"><div className="setting-icon"><Download/></div><div><b>Backup data</b><p>Simpan seluruh transaksi dalam file JSON.</p></div><button className="outline" onClick={backup}>Buat backup</button></div><div className="setting-card"><div className="setting-icon"><Upload/></div><div><b>Restore data</b><p>Pulihkan transaksi dari file backup sebelumnya.</p></div><button className="outline" onClick={restore}>Pilih file</button></div><div className="setting-card"><div className="setting-icon"><Camera/></div><div><b>Foto nota</b><p>Siap digunakan dengan kamera dan galeri Android.</p></div></div></div>}
-export default App
+
+  if (!currentUser) {
+    return <AuthGate />;
+  }
+
+  const visibleNav = NAV_ITEMS.filter((item) => can(item.perm));
+  const activeNav = visibleNav.find((n) => n.id === page) || visibleNav[0];
+  const insights = computeKitchenInsights(db);
+  const dockPrimaryIds: PageId[] = ['dashboard', 'inventory', 'production', 'finance'];
+  const dockItems = visibleNav.filter((item) => dockPrimaryIds.includes(item.id));
+
+  return (
+    <div className="app-shell">
+      <aside className={`glass-panel sidebar ${drawerOpen ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brandmark">K</div>
+          <div>
+            <div className="brand-title">KITCHEN</div>
+            <div className="brand-sub">OPERATIONS</div>
+          </div>
+        </div>
+
+        <nav className="nav-list" aria-label="Navigasi utama">
+          {visibleNav.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`nav-item ${activeNav?.id === item.id ? 'active' : ''}`}
+                onClick={() => {
+                  setPage(item.id);
+                  setDrawerOpen(false);
+                }}
+              >
+                <Icon size={18} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="offline-badge">
+          <div>
+            <span className="status-dot" />
+            {online ? 'Siap Offline & Sinkron' : 'Mode Offline Aktif'}
+          </div>
+          <div className="muted" style={{ marginTop: 4 }}>
+            DB: {storageKind.toUpperCase()}
+          </div>
+        </div>
+
+        <div className="row-between" style={{ paddingTop: '0.5rem', borderTop: '1px solid var(--border-glass)' }}>
+          <div>
+            <strong style={{ fontSize: '0.82rem' }}>{currentUser.name}</strong>
+            <div className="muted">{ROLE_LABELS[currentUser.role]}</div>
+          </div>
+          <button className="btn btn-outline btn-sm" onClick={logout} title="Keluar" aria-label="Keluar">
+            <LogOut size={14} />
+          </button>
+        </div>
+      </aside>
+
+      {drawerOpen && (
+        <div className="drawer-overlay" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
+      )}
+
+      <main className="main-area">
+        <header className="top-header">
+          <div className="header-leading">
+            <button
+              className="menu-toggle"
+              aria-label="Buka menu navigasi"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen((v) => !v)}
+            >
+              <EllipsisVertical size={20} />
+            </button>
+            <div>
+              <p className="eyebrow">KITCHEN OPERATIONS PLATFORM</p>
+              <h1>{activeNav?.label || 'Dashboard'}</h1>
+            </div>
+          </div>
+          <div className="header-actions">
+            <button
+              className="cmd-trigger"
+              onClick={() => setCmdOpen(true)}
+              aria-label="Buka Command Palette"
+            >
+              <Search size={14} />
+              <span>Cari cepat...</span>
+              <span className="kbd">Ctrl K</span>
+            </button>
+            <NotificationsPopover />
+          </div>
+        </header>
+
+        {activeNav?.id === 'dashboard' && <DashboardPage />}
+        {activeNav?.id === 'inventory' && <InventoryPage />}
+        {activeNav?.id === 'recipes' && <RecipesPage />}
+        {activeNav?.id === 'procurement' && <ProcurementPage />}
+        {activeNav?.id === 'production' && <ProductionPage />}
+        {activeNav?.id === 'finance' && <FinancePage />}
+        {activeNav?.id === 'safety' && <SafetyPage />}
+        {activeNav?.id === 'team' && <TeamPage />}
+        {activeNav?.id === 'reports' && <ReportsPage />}
+        {activeNav?.id === 'settings' && <SettingsPage />}
+      </main>
+
+      <nav className="mobile-dock" aria-label="Navigasi cepat mobile">
+        {dockItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeNav?.id === item.id;
+          const badgeCount =
+            item.id === 'dashboard' ? insights.smartAlerts.length : 0;
+          const shortLabel =
+            item.id === 'dashboard'
+              ? 'Pulse'
+              : item.id === 'inventory'
+                ? 'Stok'
+                : item.id === 'production'
+                  ? 'Masak'
+                  : 'Kas';
+          return (
+            <button
+              key={item.id}
+              className={`dock-item ${isActive ? 'active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => {
+                setPage(item.id);
+                setDrawerOpen(false);
+              }}
+            >
+              {badgeCount > 0 && <span className="dock-badge">{badgeCount}</span>}
+              <Icon size={19} />
+              <span>{shortLabel}</span>
+            </button>
+          );
+        })}
+        <button
+          className={`dock-item ${drawerOpen ? 'active' : ''}`}
+          aria-label="Menu lainnya"
+          aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen((v) => !v)}
+        >
+          <LayoutGrid size={19} />
+          <span>Menu</span>
+        </button>
+      </nav>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppShell />
+    </AppProvider>
+  );
+}
