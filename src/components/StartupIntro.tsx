@@ -40,9 +40,15 @@ function getIntroVideoSources(): string[] {
   if (typeof document === 'undefined') return [];
   const video = document.createElement('video');
   const sources: string[] = [];
-  // Prefer the transparent WebM alpha master; fall back to the black-matted MP4.
-  if (video.canPlayType('video/webm; codecs="vp9"') !== '') sources.push(INTRO_VIDEO_ALPHA);
-  if (video.canPlayType('video/mp4') !== '') sources.push(INTRO_VIDEO_FALLBACK);
+  // Android WebView can return an empty canPlayType result for local codecs it can
+  // actually decode. Keep both known-good assets in the retry chain; the media
+  // error event is the authoritative capability check.
+  const webmSupported = video.canPlayType('video/webm; codecs="vp9"') !== '';
+  const mp4Supported = video.canPlayType('video/mp4') !== '';
+  if (webmSupported) sources.push(INTRO_VIDEO_ALPHA);
+  if (mp4Supported) sources.push(INTRO_VIDEO_FALLBACK);
+  if (!sources.includes(INTRO_VIDEO_ALPHA)) sources.push(INTRO_VIDEO_ALPHA);
+  if (!sources.includes(INTRO_VIDEO_FALLBACK)) sources.push(INTRO_VIDEO_FALLBACK);
   return sources;
 }
 

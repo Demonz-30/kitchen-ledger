@@ -117,6 +117,21 @@ describe('StartupIntro launch choreography', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it('still attempts both bundled videos when Android reports unknown codec support', () => {
+    HTMLMediaElement.prototype.canPlayType = vi.fn((): CanPlayTypeResult => '');
+    const onDone = vi.fn();
+    const { container } = render(
+      <StartupIntro ready={true} reducedMotion={false} onTransitionEnd={onDone} />
+    );
+    const video = container.querySelector('video') as HTMLVideoElement;
+    expect(video).toBeInTheDocument();
+    expect(video.getAttribute('src')).toBe('/branding/kitchen-ledger-intro-alpha.webm');
+
+    fireEvent.error(video);
+    expect(video.getAttribute('src')).toBe('/branding/kitchen-ledger-intro-alpha.mp4');
+    expect(container.querySelector('#startup-hold-logo')).not.toBeInTheDocument();
+  });
+
   it('waits for app readiness after the video hold before starting the flight', () => {
     renderTarget();
     const onDone = vi.fn();

@@ -2,6 +2,10 @@
 
 This changelog describes the current source tree. The repository has no release tags or verified public release history, so prior publication dates are not inferred.
 
+## 2.0.3 - Splash regression fix
+- Restored the animated splash retry path when Android WebView returns an empty `canPlayType` response.
+- Added regression coverage for WebM-to-MP4 startup fallback without changing the approved scale, fade, zoom, or logo flight choreography.
+
 ## 2.0.2 - Android polish and performance
 - Added a branded first-frame startup placeholder and video poster to remove WebView blank-frame flicker.
 - Reworked the notification bell for a dedicated 44dp mobile touch target and viewport-safe popover.
